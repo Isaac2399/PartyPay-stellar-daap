@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom'
 import { CustomerEventMenu } from '@/components/event/CustomerEventMenu'
 import { MerchantEventCatalog } from '@/components/event/MerchantEventCatalog'
 import { MerchantOrderQueue } from '@/components/event/MerchantOrderQueue'
+import { SinpeRefundQueue } from '@/components/admin/SinpeRefundQueue'
 import { useAuth } from '@/lib/auth/AuthContext'
 import { fetchEventVenues } from '@/lib/events/api'
 import { readableError } from '@/lib/auth/readableError'
@@ -41,6 +42,7 @@ export default function EventPage() {
           </p>
           <h1 className="mt-1 text-xl font-semibold">Barra del evento</h1>
         </div>
+        <SinpeRefundQueue />
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"

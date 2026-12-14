@@ -70,11 +70,18 @@ export async function requestBalanceRefund(phone: string) {
   })
 }
 
+export async function fetchMyRefunds() {
+  return request<{ refunds: CashRefund[] }>('/api/payments/my-refunds')
+}
+
 export async function markRefundPaid(id: string) {
-  return request<{ refund: CashRefund }>('/api/admin/cash-refund-paid', {
-    method: 'POST',
-    body: JSON.stringify({ id }),
-  })
+  return request<{ refund: CashRefund; emailSent: boolean; notice?: string }>(
+    '/api/admin/cash-refund-paid',
+    {
+      method: 'POST',
+      body: JSON.stringify({ id }),
+    },
+  )
 }
 
 export async function creditCash(input: { userId: string; crcAmount: number }) {

@@ -3,6 +3,7 @@ import { AuthError } from '../errors.js'
 import { requireCashier } from '../superAdmin.js'
 import {
   creditCashAtEvent,
+  listMyCashRefunds,
   listRecentCashCredits,
   listRecentCashRefunds,
   refundCustomerBalance,
@@ -26,7 +27,8 @@ async function requireRefundStaff(cookie: string | undefined): Promise<PublicUse
   if (
     session.role !== 'admin' &&
     session.role !== 'cashier' &&
-    session.role !== 'sinpe_ops'
+    session.role !== 'sinpe_ops' &&
+    session.role !== 'merchant'
   ) {
     throw new AuthError('No puedes ver los reembolsos SINPE', 403)
   }
@@ -52,11 +54,22 @@ export async function handleCashRoutes(
 
   if (method === 'POST' && path === '/api/admin/cash-refund-paid') {
     const cashier = await requireRefundStaff(input.cookie)
-    const refund = await settleCashRefund({
+    const result = await settleCashRefund({
       id: String(input.body.id ?? ''),
       cashier,
     })
-    return { status: 200, body: { refund } }
+    return { status: 200, body: result }
+  }
+
+  if (method === 'GET' && path === '/api/payments/my-refunds') {
+    const session = await userFromCookieHeader(input.cookie)
+    if (!session) {
+      throw new AuthError('No hay sesión', 401)
+    }
+    if (session.role !== 'customer') {
+      throw new AuthError('Solo un cliente ve sus reembolsos', 403)
+    }
+    return { status: 200, body: { refunds: await listMyCashRefunds(session.id) } }
   }
 
   if (method === 'POST' && path === '/api/payments/refund') {

@@ -11,6 +11,8 @@ import { horizonUrl, loyaltyAssetFromEnv } from '../provisionAccount.js'
 import { formatSinpePhone } from '../sinpe/code.js'
 import { calculateRojos, CRC_PER_ROJO, formatRojosAmount } from '../sinpe/convert.js'
 import { creditLoyaltyFromTreasury, submitCustodialPayment } from '../submitPayment.js'
+import { notifyRefundConfirmed } from './notify.js'
+import { waitingRefundMessage } from './refundCopy.js'
 import {
   insertCashCredit,
   insertCashRefund,
@@ -78,6 +80,11 @@ export function listRecentCashRefunds() {
   return listCashRefunds(80)
 }
 
+export async function listMyCashRefunds(userId: string): Promise<CashRefund[]> {
+  const refunds = await listCashRefunds(200)
+  return refunds.filter((row) => row.userId === userId)
+}
+
 function refundPhone(raw: string): { phone: string; phoneDisplay: string } {
   const digits = raw.replace(/\D/g, '')
   const local =
@@ -142,20 +149,21 @@ export async function refundCustomerBalance(
     status: 'pending_cash',
     createdAt: new Date().toISOString(),
   })
-  const colones = crcAmount.toLocaleString('es-CR')
   return {
     refund,
-    message: `Reembolso listo. Te enviamos ₡${colones} por SINPE Móvil al ${phoneDisplay}.`,
+    message: waitingRefundMessage(crcAmount),
   }
 }
 
 export async function settleCashRefund(input: {
   id: string
   cashier: PublicUser
-}): Promise<CashRefund> {
+}): Promise<{ refund: CashRefund; emailSent: boolean; notice?: string }> {
   const id = input.id.trim()
   if (!id) {
     throw new AuthError('Falta el reembolso', 400)
   }
-  return markCashRefundPaid(id, input.cashier.email)
+  const refund = await markCashRefundPaid(id, input.cashier.email)
+  const mail = await notifyRefundConfirmed(refund)
+  return { refund, emailSent: mail.sent, notice: mail.notice }
 }

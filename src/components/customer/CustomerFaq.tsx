@@ -12,7 +12,7 @@ const FAQS = [
   },
   {
     q: '¿El evento ya terminó? ¿Cómo recupero el saldo?',
-    a: 'Sí. Si te quedó saldo y necesitas el reembolso por SINPE, en Inicio pulsa Reembolsar por SINPE. Escribe el teléfono de 8 dígitos donde quieres recibir el dinero y pulsa Confirmar reembolso. Paridad ₡1,000 = 1 ROJO. El dinero llega por SINPE Móvil a ese número.',
+    a: 'Sí. En Inicio pulsa Reembolsar por SINPE, escribe el teléfono de 8 dígitos y confirma. El saldo sale de tu cuenta en ese momento y queda en espera. En Inicio verás el monto. Cuando el evento confirme que ya envió el SINPE, te avisamos por correo electrónico.',
   },
   {
     q: '¿Cómo ordeno?',

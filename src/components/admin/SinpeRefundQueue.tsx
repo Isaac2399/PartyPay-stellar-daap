@@ -8,6 +8,7 @@ export function SinpeRefundQueue() {
   const [refunds, setRefunds] = useState<CashRefund[]>([])
   const [payingId, setPayingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const pending = refunds.filter((row) => row.status === 'pending_cash')
 
   async function reload() {
@@ -29,11 +30,13 @@ export function SinpeRefundQueue() {
 
   return (
     <section className="space-y-2">
-      <h2 className="text-sm font-semibold">Reembolsos SINPE por enviar</h2>
+      <h2 className="text-sm font-semibold">Reembolsos SINPE por confirmar</h2>
       <p className="text-sm text-app-muted">
-        El cliente ya devolvió los ROJOS. Envía el SINPE Móvil al teléfono que dejó
-        y marca el reembolso.
+        El saldo ya salió de la cuenta del cliente y está en espera. Cuando el
+        evento envíe el SINPE al teléfono que dejó, confirma aquí. Eso registra
+        la confirmación y le avisa por correo.
       </p>
+      {notice ? <p className="text-sm text-white/80">{notice}</p> : null}
       {pending.length === 0 ? (
         <p className="rounded-[24px] bg-app-card px-4 py-6 text-center text-sm text-app-muted">
           No hay reembolsos pendientes.
@@ -61,13 +64,20 @@ export function SinpeRefundQueue() {
               onClick={() => {
                 setPayingId(row.id)
                 setError(null)
+                setNotice(null)
                 void markRefundPaid(row.id)
-                  .then(() => reload())
+                  .then((result) => {
+                    setNotice(
+                      result.notice ??
+                        `Confirmado. Avisamos por correo el reembolso de ₡${row.crcAmount.toLocaleString('es-CR')}.`,
+                    )
+                    return reload()
+                  })
                   .catch((err) => setError(readableError(err)))
                   .finally(() => setPayingId(null))
               }}
             >
-              {payingId === row.id ? 'Marcando…' : 'SINPE enviado'}
+              {payingId === row.id ? 'Confirmando…' : 'El evento ya envió el SINPE'}
             </button>
           </li>
         ))}
