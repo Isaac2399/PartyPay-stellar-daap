@@ -11,6 +11,7 @@ import { ScanAndPay } from '@/components/customer/ScanAndPay'
 import { SendByPublicKey } from '@/components/customer/SendByPublicKey'
 import { ArrowUpRight, GlassWater } from 'lucide-react'
 import { RefundSheet } from '@/components/dashboard/RefundSheet'
+import { RefundWaitNotice } from '@/components/dashboard/RefundWaitNotice'
 import { useAuth } from '@/lib/auth/AuthContext'
 import { stellarConfig } from '@/lib/stellar/config'
 import { useAccountBalances } from '@/lib/stellar/useAccountBalances'
@@ -23,6 +24,7 @@ export default function HomePage() {
   const [sendOpen, setSendOpen] = useState(false)
   const [payOpen, setPayOpen] = useState(false)
   const [refundOpen, setRefundOpen] = useState(false)
+  const [refundRefresh, setRefundRefresh] = useState(0)
   const sendRef = useRef<HTMLElement>(null)
   const scanRef = useRef<HTMLElement>(null)
 
@@ -54,6 +56,7 @@ export default function HomePage() {
   if (isCustomer) {
     return (
       <div className="min-w-0 space-y-6">
+        <RefundWaitNotice refreshKey={refundRefresh} />
         <div className="grid min-w-0 gap-6 xl:grid-cols-2 xl:items-start xl:gap-8">
         <DashboardHero
           user={user}
@@ -107,6 +110,7 @@ export default function HomePage() {
             onRefunded={() => {
               void reload()
               void activity.reload()
+              setRefundRefresh((value) => value + 1)
             }}
           />
         ) : null}

@@ -61,13 +61,16 @@ export function RefundSheet({
               ₡{done.crc.toLocaleString('es-CR')}
             </p>
             <p className="text-sm text-app-muted">
-              El dinero sale por SINPE Móvil al {done.phone}.
+              En espera del reembolso al {done.phone}. El saldo ya no está en tu
+              cuenta. Te avisaremos por correo electrónico cuando el evento confirme
+              el envío.
             </p>
           </div>
         ) : (
           <div className="space-y-4">
             <p className="text-sm text-white/80">
-              Lo que no gastaste vuelve por SINPE Móvil. Paridad ₡1,000 por cada unidad de saldo.
+              Lo que no gastaste se aparta para devolverlo por SINPE Móvil. Paridad ₡1,000
+              por cada unidad de saldo.
             </p>
             <p className="text-2xl font-semibold tabular-nums">
               {canRefund ? formatAmount(loyaltyBalance) : '0'} de saldo
@@ -90,7 +93,8 @@ export function RefundSheet({
             </label>
             <p className="text-sm text-app-muted">
               Tiene que ser el número SINPE Móvil de 8 dígitos. Al confirmar, el
-              saldo sale de tu cuenta y el dinero se envía a ese teléfono.
+              saldo sale de tu cuenta y queda en espera. El evento confirma el
+              envío y te avisamos por correo electrónico.
             </p>
             {error ? <ErrorModal message={error} onClose={() => setError(null)} /> : null}
             <button
