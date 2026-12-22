@@ -11,6 +11,7 @@ import {
   fetchAdminEventDetail,
   fetchEventSettings,
   fetchMerchantProducts,
+  freezeEventRate,
   saveAdminEvent,
   saveEventSettings,
   updateAdminEventProduct,
@@ -341,6 +342,36 @@ export function MerchantEventCatalog({
               onChange={(e) => setActive(e.target.checked)}
             />
           </label>
+          <div className="rounded-2xl bg-app-chip px-3 py-3 text-sm">
+            <p className="font-medium">Tasa del evento</p>
+            <p className="mt-1 text-xs text-app-muted">
+              {settings?.crcPerUsd
+                ? `₡${settings.crcPerUsd.toLocaleString('es-CR')} por dólar · ${
+                    settings.rateSource === 'bccr' ? 'BCCR' : 'Reflector'
+                  }${settings.rateFallbackUsed ? ' (respaldo)' : ''}`
+                : 'Todavía no está congelada. La carta muestra colones cuando la congelas.'}
+            </p>
+            {!asAdmin ? (
+              <button
+                type="button"
+                className="mt-2 w-full rounded-xl bg-app-accent py-2 text-xs font-medium disabled:opacity-60"
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true)
+                  setError(null)
+                  void freezeEventRate()
+                    .then((result) => {
+                      setSettings(result.settings)
+                      setMessage('Tasa congelada para este evento')
+                    })
+                    .catch((err) => setError(readableError(err)))
+                    .finally(() => setBusy(false))
+                }}
+              >
+                Congelar tasa
+              </button>
+            ) : null}
+          </div>
           <label className="grid gap-1 text-sm">
             Comisión por compra (%)
             <input

@@ -144,6 +144,24 @@ export async function fetchEventSettings() {
   return request<{ settings: EventSettings }>('/api/events/settings')
 }
 
+export async function freezeEventRate() {
+  return request<{ settings: EventSettings }>('/api/events/rate', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+}
+
+export async function closeEvent() {
+  return request<{ closeout: import('@/types/event').EventCloseout }>('/api/events/closeout', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+}
+
+export async function fetchCloseouts() {
+  return request<{ closeouts: import('@/types/event').EventCloseout[] }>('/api/events/closeout')
+}
+
 export async function saveEventSettings(input: {
   title: string
   pickupLabel: string

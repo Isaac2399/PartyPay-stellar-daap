@@ -27,6 +27,9 @@ import {
   saveEventForMerchant,
   saveMerchantSettings,
   updateProduct,
+  freezeEventRate,
+  closeMerchantEvent,
+  listCloseouts,
 } from './service.js'
 import {
   addScreenClip,
@@ -245,6 +248,21 @@ export async function handleEventRoutes(
       status: 200,
       body: { settings: await saveMerchantSettings(merchant, input.body) },
     }
+  }
+
+  if (method === 'POST' && path === '/api/events/rate') {
+    const merchant = requireMerchant(session)
+    return { status: 200, body: { settings: await freezeEventRate(merchant) } }
+  }
+
+  if (method === 'GET' && path === '/api/events/closeout') {
+    const merchant = requireMerchant(session)
+    return { status: 200, body: { closeouts: await listCloseouts(merchant.id) } }
+  }
+
+  if (method === 'POST' && path === '/api/events/closeout') {
+    const merchant = requireMerchant(session)
+    return { status: 200, body: { closeout: await closeMerchantEvent(merchant) } }
   }
 
   if (method === 'POST' && path === '/api/events/orders') {

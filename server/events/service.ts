@@ -7,6 +7,7 @@ import {
   recoverSaleId,
   escrowAdminPublicKey,
   publishEventFee,
+  settleMerchantClaim,
   readSaleOpen,
   registerCatalogProduct,
   reviseSale,
@@ -23,8 +24,11 @@ import { notifyOrderReady } from './push.js'
 import { parsePickupQr, serializePickupQr } from './qr.js'
 import { emptyBoardScreen, publicBoardScreen, type EventBoardScreen } from './screen.js'
 import { loadEventStore, saveEventStore, updateEventStore } from './store.js'
+import { crcFromUsdc, readEventRate } from './rate.js'
+import { nextTicketNumber } from './ticket.js'
 import type {
   EventBoardOrder,
+  EventCloseout,
   EventOrder,
   EventOrderItem,
   EventProduct,
@@ -130,6 +134,9 @@ export async function getCatalog(
       pickupLabel: settings?.pickupLabel || 'Barra',
       productCount: store.products.filter((p) => p.merchantId === merchantId && p.active)
         .length,
+      crcPerUsd: settings?.crcPerUsd,
+      rateSource: settings?.rateSource,
+      rateRecordedAt: settings?.rateRecordedAt,
     },
     products: store.products.filter((p) => p.merchantId === merchantId && p.active),
   }
@@ -205,6 +212,13 @@ export async function saveMerchantSettings(
     active: parseActive(input.active, previous?.active ?? true),
     feeBps,
     feeAccount,
+    crcPerUsd: previous?.crcPerUsd,
+    rateSource: previous?.rateSource,
+    rateSourceId: previous?.rateSourceId,
+    rateRecordedAt: previous?.rateRecordedAt,
+    rateFeedTimestamp: previous?.rateFeedTimestamp,
+    rateFallbackUsed: previous?.rateFallbackUsed,
+    rateFallbackReason: previous?.rateFallbackReason,
   }
   const treasury = feeBps > 0 ? feeAccount : merchant.publicKey
   const hash = await publishEventFee({
@@ -404,6 +418,7 @@ export async function placeOrder(
         customerSecret: await secretKeyForUser(customer.id),
         merchant: merchant.publicKey,
         asset: reserved.asset,
+        holdSettlement: settleOnClose(),
         lines: reserved.stockDelta.map((line) => ({
           productId: line.productId,
           qty: line.qty,
@@ -1009,13 +1024,11 @@ async function reserveStock(
     total += line
   }
 
-  const nextNumber = (store.counters[merchantId] ?? 0) + 1
-  store.counters[merchantId] = nextNumber
   await saveEventStore(store)
 
   return {
     merchantId,
-    orderNumber: String(nextNumber).padStart(3, '0'),
+    orderNumber: '',
     items,
     total: formatAmount(total),
     asset,
@@ -1046,32 +1059,140 @@ async function commitOrder(input: {
   feeAccount: string
   feeBps: number
 }): Promise<EventOrder> {
-  const settings = (await loadEventStore()).settings[input.merchant.id]
-  const order: EventOrder = {
-    id: randomUUID(),
-    merchantId: input.merchant.id,
-    merchantName: venueTitle(settings, input.merchant),
-    customerId: input.customer.id,
-    customerEmail: input.customer.email,
-    orderNumber: input.reserved.orderNumber,
-    pickupLabel: input.reserved.pickupLabel,
-    pickupToken: randomBytes(16).toString('hex'),
-    items: input.reserved.items,
-    total: input.reserved.total,
-    asset: input.reserved.asset,
-    status: 'preparing',
-    stellarHash: input.stellarHash,
-    saleId: input.saleId,
-    fee: input.fee,
-    net: input.net,
-    feeAccount: input.feeAccount,
-    feeBps: input.feeBps,
-    createdAt: new Date().toISOString(),
-  }
+  return updateEventStore((store) => {
+    const settings = store.settings[input.merchant.id]
+    const ticket = nextTicketNumber(store.counters[input.merchant.id])
+    store.counters[input.merchant.id] = ticket.next
+    const order: EventOrder = {
+      id: randomUUID(),
+      merchantId: input.merchant.id,
+      merchantName: venueTitle(settings, input.merchant),
+      customerId: input.customer.id,
+      customerEmail: input.customer.email,
+      orderNumber: ticket.label,
+      pickupLabel: input.reserved.pickupLabel,
+      pickupToken: randomBytes(16).toString('hex'),
+      items: input.reserved.items,
+      total: input.reserved.total,
+      asset: input.reserved.asset,
+      status: 'preparing',
+      stellarHash: input.stellarHash,
+      saleId: input.saleId,
+      fee: input.fee,
+      net: input.net,
+      feeAccount: input.feeAccount,
+      feeBps: input.feeBps,
+      createdAt: new Date().toISOString(),
+    }
+    store.orders.unshift(order)
+    return order
+  })
+}
+
+export async function freezeEventRate(
+  merchant: PublicUserLike,
+): Promise<EventSettings> {
+  const rate = await readEventRate()
   const store = await loadEventStore()
-  store.orders.unshift(order)
+  const previous = normalizeSettings(
+    store.settings[merchant.id] ?? {
+      merchantId: merchant.id,
+      title: venueTitle(undefined, merchant),
+      pickupLabel: 'Barra',
+      active: true,
+      feeBps: 0,
+      feeAccount: '',
+    },
+  )
+  const settings: EventSettings = {
+    ...previous,
+    crcPerUsd: rate.crcPerUsd,
+    rateSource: rate.source,
+    rateSourceId: rate.sourceId,
+    rateRecordedAt: rate.recordedAt,
+    rateFeedTimestamp: rate.feedTimestamp,
+    rateFallbackUsed: rate.fallbackUsed,
+    rateFallbackReason: rate.fallbackReason,
+  }
+  store.settings[merchant.id] = settings
   await saveEventStore(store)
-  return order
+  return settings
+}
+
+export async function closeMerchantEvent(
+  merchant: PublicUserLike,
+): Promise<EventCloseout> {
+  const store = await loadEventStore()
+  const settings = store.settings[merchant.id]
+  const paid = store.orders.filter(
+    (order) =>
+      order.merchantId === merchant.id &&
+      Boolean(order.stellarHash) &&
+      order.status !== 'cancelled',
+  )
+  if (paid.length === 0) {
+    throw new AuthError('No hay pedidos cobrados para cerrar', 400)
+  }
+  const asset = paid[0]?.asset ?? 'USDC'
+  let gross = 0n
+  let fee = 0n
+  let net = 0n
+  const checkoutHashes: string[] = []
+  for (const order of paid) {
+    gross += decimalToStroops(order.total)
+    fee += decimalToStroops(order.fee ?? '0')
+    net += decimalToStroops(order.net ?? order.total)
+    if (order.stellarHash) {
+      checkoutHashes.push(order.stellarHash)
+    }
+  }
+  let settleHash: string | undefined
+  let note =
+    'Cada checkout de este contrato liquida al comercio en la misma transacción. El resumen queda atado a esos hashes.'
+  if (settleOnClose()) {
+    settleHash = await settleMerchantClaim({
+      merchant: merchant.publicKey,
+      asset,
+    })
+    note =
+      'Cierre en una transacción: settle_merchant pagó el reclamo acumulado de este evento.'
+  }
+  const closeout: EventCloseout = {
+    id: randomUUID(),
+    merchantId: merchant.id,
+    createdAt: new Date().toISOString(),
+    orderCount: paid.length,
+    asset,
+    gross: stroopsToAmount(gross),
+    fee: stroopsToAmount(fee),
+    net: stroopsToAmount(net),
+    crcNet: settings?.crcPerUsd
+      ? crcFromUsdc(stroopsToAmount(net), settings.crcPerUsd)
+      : undefined,
+    checkoutHashes,
+    settleHash,
+    note,
+  }
+  await updateEventStore((current) => {
+    current.closeouts = [closeout, ...(current.closeouts ?? [])]
+  })
+  return closeout
+}
+
+export async function listCloseouts(merchantId: string): Promise<EventCloseout[]> {
+  const store = await loadEventStore()
+  return (store.closeouts ?? []).filter((row) => row.merchantId === merchantId)
+}
+
+export function settleOnClose(): boolean {
+  return (process.env.EVENT_SETTLE_ON_CLOSE ?? '').trim() === '1'
+}
+
+export async function latestFrozenRate(): Promise<EventSettings | undefined> {
+  const store = await loadEventStore()
+  return Object.values(store.settings)
+    .filter((row) => row.crcPerUsd && row.rateRecordedAt)
+    .sort((a, b) => (b.rateRecordedAt ?? '').localeCompare(a.rateRecordedAt ?? ''))[0]
 }
 
 function lineTotal(product: EventProduct, qty: number): number {

@@ -4,11 +4,14 @@ import { ErrorModal } from '@/components/feedback/ErrorModal'
 import { SuccessModal } from '@/components/feedback/SuccessModal'
 import { readableError } from '@/lib/auth/readableError'
 import {
+  closeEvent,
   completeEventOrderByQr,
+  fetchCloseouts,
   fetchMerchantOrders,
   markEventOrderReady,
   markEventProductUnavailable,
 } from '@/lib/events/api'
+import type { EventCloseout } from '@/types/event'
 import { formatAmount } from '@/lib/stellar/useAccountBalances'
 import type { EventOrder } from '@/types/event'
 import { EventQrScanner } from './EventQrScanner'
@@ -38,6 +41,8 @@ export function MerchantOrderQueue({
   const [scanning, setScanning] = useState(false)
   const [pendingLines, setPendingLines] = useState<Record<string, true>>({})
   const [readyIds, setReadyIds] = useState<Record<string, true>>({})
+  const [closeout, setCloseout] = useState<EventCloseout | null>(null)
+  const [closing, setClosing] = useState(false)
   const [scannerReset, setScannerReset] = useState(0)
   const completingRef = useRef(false)
 
@@ -53,6 +58,15 @@ export function MerchantOrderQueue({
         setError(readableError(err))
       }
     })
+    if (!asAdmin) {
+      void fetchCloseouts()
+        .then((result) => {
+          if (!cancelled) {
+            setCloseout(result.closeouts[0] ?? null)
+          }
+        })
+        .catch(() => undefined)
+    }
     const id = window.setInterval(() => {
       void reload().catch(() => undefined)
     }, 5000)
@@ -60,7 +74,7 @@ export function MerchantOrderQueue({
       cancelled = true
       window.clearInterval(id)
     }
-  }, [reload])
+  }, [reload, asAdmin])
 
   async function complete(qr: string) {
     if (!qr.trim() || completingRef.current) {
@@ -254,6 +268,55 @@ export function MerchantOrderQueue({
           })}
         </div>
       </div>
+
+      {!asAdmin ? (
+        <section className="space-y-2 rounded-[24px] bg-app-card p-4">
+          <h3 className="text-sm font-semibold">Cierre del evento</h3>
+          {closeout ? (
+            <div className="space-y-1 text-sm text-white/80">
+              <p>
+                {closeout.orderCount} pedidos · neto {closeout.net} {closeout.asset}
+                {closeout.crcNet != null
+                  ? ` · ₡${closeout.crcNet.toLocaleString('es-CR')}`
+                  : ''}
+              </p>
+              <p className="text-xs text-app-muted">{closeout.note}</p>
+              {closeout.settleHash ? (
+                <a
+                  className="block truncate text-xs text-app-accent"
+                  href={`https://stellar.expert/explorer/testnet/tx/${closeout.settleHash}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {closeout.settleHash}
+                </a>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-sm text-app-muted">
+              El cierre arma el resumen de lo cobrado. El pago en colones se hace aparte.
+            </p>
+          )}
+          <button
+            type="button"
+            className="w-full rounded-xl bg-app-accent py-2.5 text-sm font-medium disabled:opacity-60"
+            disabled={closing}
+            onClick={() => {
+              setClosing(true)
+              setError(null)
+              void closeEvent()
+                .then((result) => setCloseout(result.closeout))
+                .catch((err) => {
+                  setErrorTitle('No se puede cerrar')
+                  setError(readableError(err))
+                })
+                .finally(() => setClosing(false))
+            }}
+          >
+            {closing ? 'Cerrando…' : 'Cerrar evento'}
+          </button>
+        </section>
+      ) : null}
 
       {done.length > 0 ? (
         <section className="space-y-2">

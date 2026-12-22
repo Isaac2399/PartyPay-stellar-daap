@@ -17,10 +17,12 @@ function localDigits(raw: string): string {
 
 export function RefundSheet({
   loyaltyBalance,
+  usdcBalance = '0',
   onClose,
   onRefunded,
 }: {
   loyaltyBalance: string
+  usdcBalance?: string
   onClose: () => void
   onRefunded: () => void
 }) {
@@ -33,8 +35,10 @@ export function RefundSheet({
     message: string
   } | null>(null)
   const rojos = Number(loyaltyBalance)
-  const canRefund = Number.isFinite(rojos) && rojos > 0
-  const crc = canRefund ? Math.round(rojos * CRC_PER_ROJO) : 0
+  const usdc = Number(usdcBalance)
+  const refundingUsdc = !(Number.isFinite(rojos) && rojos > 0) && Number.isFinite(usdc) && usdc > 0
+  const canRefund = (Number.isFinite(rojos) && rojos > 0) || refundingUsdc
+  const crc = canRefund && !refundingUsdc ? Math.round(rojos * CRC_PER_ROJO) : 0
   const phoneReady = phone.length === 8
 
   return (
@@ -67,12 +71,18 @@ export function RefundSheet({
         ) : (
           <div className="space-y-4">
             <p className="text-sm text-white/80">
-              Lo que no gastaste vuelve por SINPE Móvil. Paridad ₡1,000 por cada unidad de saldo.
+              Lo que no gastaste vuelve por SINPE Móvil. Si el saldo es ROJOS, la paridad es
+              ₡1,000. Si el saldo es USDC, se usa la tasa congelada del evento y el USDC vuelve
+              a la tesorería por el contrato.
             </p>
             <p className="text-2xl font-semibold tabular-nums">
-              {canRefund ? formatAmount(loyaltyBalance) : '0'} de saldo
+              {refundingUsdc
+                ? `${formatAmount(usdcBalance)} USDC`
+                : `${canRefund ? formatAmount(loyaltyBalance) : '0'} de saldo`}
               <span className="mt-1 block text-base font-medium text-white/70">
-                ₡{crc.toLocaleString('es-CR')}
+                {refundingUsdc
+                  ? 'Los colones se calculan con la tasa congelada del evento.'
+                  : `₡${crc.toLocaleString('es-CR')}`}
               </span>
             </p>
             <label className="block text-sm">

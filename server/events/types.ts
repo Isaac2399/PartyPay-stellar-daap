@@ -80,6 +80,29 @@ export type EventSettings = {
   feeAccount: string
   /** Transacción en la que esta comisión quedó escrita en el contrato. */
   chainHash?: string
+  /** Colones por dólar, leídos una vez y fijos para este evento. */
+  crcPerUsd?: number
+  rateSource?: 'reflector' | 'bccr'
+  rateSourceId?: string
+  rateRecordedAt?: string
+  rateFeedTimestamp?: string
+  rateFallbackUsed?: boolean
+  rateFallbackReason?: string
+}
+
+export type EventCloseout = {
+  id: string
+  merchantId: string
+  createdAt: string
+  orderCount: number
+  asset: string
+  gross: string
+  fee: string
+  net: string
+  crcNet?: number
+  checkoutHashes: string[]
+  settleHash?: string
+  note: string
 }
 
 export type EventFeeReceipt = {
@@ -111,6 +134,7 @@ export type EventStoreData = {
   orders: EventOrder[]
   counters: Record<string, number>
   settings: Record<string, EventSettings>
+  closeouts?: EventCloseout[]
 }
 
 export type EventBoardOrder = {
@@ -126,4 +150,7 @@ export type EventVenue = {
   title: string
   pickupLabel: string
   productCount: number
+  crcPerUsd?: number
+  rateSource?: 'reflector' | 'bccr'
+  rateRecordedAt?: string
 }

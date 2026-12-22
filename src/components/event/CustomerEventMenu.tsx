@@ -22,6 +22,7 @@ import { useAuth } from '@/lib/auth/AuthContext'
 import { Networks } from '@stellar/stellar-sdk'
 import { stellarConfig } from '@/lib/stellar/config'
 import { formatAmount, useAccountBalances } from '@/lib/stellar/useAccountBalances'
+import { crcForAsset, formatCrc } from '@/lib/events/rate'
 import type { EventOrder, EventProduct, EventVenue } from '@/types/event'
 import { CustomerOrderTicket } from './CustomerOrderTicket'
 
@@ -473,10 +474,7 @@ export function CustomerEventMenu({
                   <div className="flex flex-1 flex-col p-5">
                   <h3 className="text-xl font-semibold">{product.name}</h3>
                   <p className="mt-1 text-lg text-white/90">
-                    {formatAmount(product.price)}
-                    {product.asset.toUpperCase() === stellarConfig.loyalty.code
-                      ? ''
-                      : ` ${product.asset}`}
+                    {priceLabel(product.price, product.asset, venue?.crcPerUsd)}
                   </p>
                   {product.promo ? (
                     <p className="mt-1 text-sm text-app-accent">{product.promo.label}</p>
@@ -625,6 +623,7 @@ export function CustomerEventMenu({
         <OrderReceipt
           order={receipt.order}
           hash={receipt.hash}
+          crcPerUsd={venue?.crcPerUsd}
           onClose={() => setReceipt(null)}
         />
       ) : null}
@@ -720,10 +719,12 @@ function OrderReadyNotice({
 function OrderReceipt({
   order,
   hash,
+  crcPerUsd,
   onClose,
 }: {
   order: EventOrder
   hash: string
+  crcPerUsd?: number
   onClose: () => void
 }) {
   const feeBps = order.feeBps ?? 0
@@ -761,7 +762,10 @@ function OrderReceipt({
           Muestra este QR en {order.pickupLabel}.
         </p>
         <dl className="mt-4 space-y-2 text-sm">
-          <Row label="Pagaste" value={formatAmount(order.total)} />
+          <Row
+            label="Pagaste"
+            value={priceLabel(order.total, order.asset, crcPerUsd)}
+          />
           <Row label="La barra recibió" value={formatAmount(order.net ?? order.total)} />
           <Row
             label={percent ? `PartyPay ${percent}` : 'PartyPay'}
@@ -922,6 +926,14 @@ function StockSwapSheet({
       </div>
     </div>
   )
+}
+
+function priceLabel(amount: string, asset: string, crcPerUsd: number | undefined): string {
+  const crc = crcForAsset(amount, asset, crcPerUsd)
+  if (crc == null) {
+    return `${formatAmount(amount)} ${asset}`
+  }
+  return `${formatCrc(crc)} · ${formatAmount(amount)} ${asset}`
 }
 
 function Row({ label, value }: { label: string; value: string }) {

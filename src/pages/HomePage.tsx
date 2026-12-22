@@ -103,6 +103,7 @@ export default function HomePage() {
         {refundOpen ? (
           <RefundSheet
             loyaltyBalance={balances.loyalty}
+            usdcBalance={balances.usdc}
             onClose={() => setRefundOpen(false)}
             onRefunded={() => {
               void reload()
