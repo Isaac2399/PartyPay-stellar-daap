@@ -147,6 +147,12 @@ CREATE TABLE IF NOT EXISTS account_openings (
   guest_demo boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS event_bar (
+  id text PRIMARY KEY,
+  payload jsonb NOT NULL,
+  updated_at timestamptz NOT NULL
+);
 `
 
 export function schemaStatements(): string[] {

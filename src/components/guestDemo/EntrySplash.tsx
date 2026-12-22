@@ -15,7 +15,7 @@ export function EntrySplash() {
             <span className="entry-core-shine" />
           </span>
         </div>
-        <p className="entry-kicker">Stellar Pay</p>
+        <p className="entry-kicker">PartyPay</p>
         <p className="entry-caption">Preparando la entrada…</p>
       </div>
     </main>

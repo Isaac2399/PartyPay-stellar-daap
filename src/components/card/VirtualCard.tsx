@@ -36,7 +36,7 @@ export function VirtualCard({
               Virtual
             </p>
             <p className="mt-1 text-xs font-medium text-[#f5c400]">
-              Stellar Pay
+              PartyPay
             </p>
           </div>
           <VisaMark />

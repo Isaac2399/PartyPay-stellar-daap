@@ -27,7 +27,8 @@ type Snapshot = {
     issuer: string
     feeBps: number
     contractId: string | null
-    status: 'pendiente' | 'contrato'
+    hash: string | null
+    status: 'pendiente' | 'contrato' | 'cobrado'
     note: string
   }
   asOf: string
@@ -181,6 +182,20 @@ export default function TractionPage() {
             Estado: pendiente. Todavía no hay contrato ni hash en la red pública.
           </p>
         )}
+        {snapshot?.nextCut?.hash ? (
+          <a
+            href={`https://stellar.expert/explorer/public/tx/${snapshot.nextCut.hash}`}
+            target="_blank"
+            rel="noreferrer"
+            className="block truncate text-sm font-medium text-app-accent"
+          >
+            {snapshot.nextCut.hash}
+          </a>
+        ) : snapshot?.nextCut?.contractId ? (
+          <p className="text-sm leading-relaxed">
+            El contrato ya está en la red pública. Falta el hash del cobro.
+          </p>
+        ) : null}
       </section>
 
       <section className="space-y-2 rounded-[24px] bg-app-card p-4">

@@ -1,12 +1,26 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { AuthError } from '../errors.js'
+import { databaseConfigured, ensureSchema, getPool, withDb, withDbTransaction } from '../db/client.js'
+import {
+  EVENTS_IMPORTED_KEY,
+  loadEventStoreRow,
+  lockEventStoreRow,
+  normalizeEventStore,
+  saveEventStoreRow,
+} from '../db/events.js'
 import type { EventStoreData } from './types.js'
 
 const EVENT_FILE = join('data', 'event-bar.json')
 const KV_KEY = 'stellar-web-app:event-bar'
 
+let eventsImported = false
+
 export async function loadEventStore(): Promise<EventStoreData> {
+  if (await eventsPostgresReady()) {
+    return withDb((sql) => loadEventStoreRow(sql))
+  }
+
   if (kvConfigured()) {
     const raw = await kvCommand<string | EventStoreData | null>(['GET', KV_KEY])
     if (!raw) {
@@ -20,7 +34,7 @@ export async function loadEventStore(): Promise<EventStoreData> {
 
   if (process.env.VERCEL) {
     throw new AuthError(
-      'En Vercel hace falta Vercel KV para guardar el bar del evento.',
+      'En Vercel hace falta Postgres o Vercel KV para guardar el bar del evento.',
       503,
     )
   }
@@ -38,6 +52,14 @@ export function updateEventStore<T>(
   mutate: (store: EventStoreData) => T | Promise<T>,
 ): Promise<T> {
   const run = writeTail.then(async () => {
+    if (await eventsPostgresReady()) {
+      return withDbTransaction(async (sql) => {
+        const store = await lockEventStoreRow(sql)
+        const result = await mutate(store)
+        await saveEventStoreRow(sql, store)
+        return result
+      })
+    }
     const store = await loadEventStore()
     const result = await mutate(store)
     await saveEventStore(store)
@@ -51,17 +73,44 @@ export function updateEventStore<T>(
 }
 
 export async function saveEventStore(store: EventStoreData): Promise<void> {
+  if (await eventsPostgresReady()) {
+    await withDb((sql) => saveEventStoreRow(sql, store))
+    return
+  }
+
   if (kvConfigured()) {
     await kvCommand(['SET', KV_KEY, JSON.stringify(store)])
     return
   }
 
   if (process.env.VERCEL) {
-    throw new AuthError('En Vercel hace falta Vercel KV para guardar el bar del evento.', 503)
+    throw new AuthError(
+      'En Vercel hace falta Postgres o Vercel KV para guardar el bar del evento.',
+      503,
+    )
   }
 
   mkdirSync(dirname(EVENT_FILE), { recursive: true })
   writeFileSync(EVENT_FILE, JSON.stringify(store, null, 2), 'utf8')
+}
+
+export async function eventsPostgresReady(): Promise<boolean> {
+  if (eventsImported) {
+    return true
+  }
+  if (!databaseConfigured()) {
+    return false
+  }
+  await ensureSchema()
+  const result = await getPool().query<{ value: string }>(
+    'SELECT value FROM schema_meta WHERE key = $1',
+    [EVENTS_IMPORTED_KEY],
+  )
+  eventsImported = result.rows.length > 0
+  if (eventsImported) {
+    console.info('[db] carta y pedidos del evento leen Postgres')
+  }
+  return eventsImported
 }
 
 function emptyStore(): EventStoreData {
@@ -77,12 +126,7 @@ function parseStore(raw: string): EventStoreData {
 }
 
 function normalizeStore(raw: Partial<EventStoreData> | null): EventStoreData {
-  return {
-    products: Array.isArray(raw?.products) ? raw.products : [],
-    orders: Array.isArray(raw?.orders) ? raw.orders : [],
-    counters: raw?.counters && typeof raw.counters === 'object' ? raw.counters : {},
-    settings: raw?.settings && typeof raw.settings === 'object' ? raw.settings : {},
-  }
+  return normalizeEventStore(raw)
 }
 
 function kvConfigured(): boolean {
