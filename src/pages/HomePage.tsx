@@ -15,6 +15,7 @@ import { useAuth } from '@/lib/auth/AuthContext'
 import { stellarConfig } from '@/lib/stellar/config'
 import { useAccountBalances } from '@/lib/stellar/useAccountBalances'
 import { useRecentActivity } from '@/lib/stellar/useRecentActivity'
+import { fetchFrozenRate } from '@/lib/events/api'
 
 export default function HomePage() {
   const { user } = useAuth()
@@ -23,6 +24,7 @@ export default function HomePage() {
   const [sendOpen, setSendOpen] = useState(false)
   const [payOpen, setPayOpen] = useState(false)
   const [refundOpen, setRefundOpen] = useState(false)
+  const [crcPerUsd, setCrcPerUsd] = useState<number | undefined>()
   const sendRef = useRef<HTMLElement>(null)
   const scanRef = useRef<HTMLElement>(null)
 
@@ -32,6 +34,15 @@ export default function HomePage() {
     }
     sendRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [sendOpen])
+
+  useEffect(() => {
+    if (user?.role !== 'customer') {
+      return
+    }
+    void fetchFrozenRate()
+      .then((rate) => setCrcPerUsd(rate.crcPerUsd))
+      .catch(() => undefined)
+  }, [user?.role])
 
   if (!user) {
     return null
@@ -60,6 +71,8 @@ export default function HomePage() {
           balances={balances}
           error={error}
           loyaltyOnly
+          usdcFirst
+          crcPerUsd={crcPerUsd}
           onScan={() => setPayOpen(true)}
           onSend={() => undefined}
           onDepositCompleted={(tx) => {
@@ -97,7 +110,7 @@ export default function HomePage() {
           loading={activity.loading}
           error={activity.error}
           includeSinpe
-          onlyAsset={stellarConfig.loyalty.code}
+          onlyAsset="USDC"
         />
 
         {refundOpen ? (

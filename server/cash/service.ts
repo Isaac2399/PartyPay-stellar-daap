@@ -9,7 +9,11 @@ import {
 } from '../auth.js'
 import { AuthError } from '../errors.js'
 import { refundUnspentThroughEscrow } from '../escrowContract.js'
-import { latestFrozenRate } from '../events/service.js'
+import {
+  latestFrozenRate,
+  markRefundPayoutPaid,
+  recordRefundPayout,
+} from '../events/service.js'
 import { crcFromUsdc } from '../events/rate.js'
 import { horizonUrl, loyaltyAssetFromEnv, usdcAssetFromEnv } from '../provisionAccount.js'
 import { formatSinpePhone } from '../sinpe/code.js'
@@ -146,6 +150,13 @@ export async function refundCustomerBalance(
     status: 'pending_cash',
     createdAt: new Date().toISOString(),
   })
+  await recordRefundPayout({
+    refundId: refund.id,
+    asset: loyalty.getCode(),
+    usdcAmount: amount,
+    crcAmount,
+    stellarHash: paid.hash,
+  })
   const colones = crcAmount.toLocaleString('es-CR')
   return {
     refund,
@@ -200,6 +211,13 @@ async function refundUsdcBalance(
     status: 'pending_cash',
     createdAt: new Date().toISOString(),
   })
+  await recordRefundPayout({
+    refundId: refund.id,
+    asset: 'USDC',
+    usdcAmount: available,
+    crcAmount,
+    stellarHash: hash,
+  })
   const colones = crcAmount.toLocaleString('es-CR')
   return {
     refund,
@@ -215,5 +233,7 @@ export async function settleCashRefund(input: {
   if (!id) {
     throw new AuthError('Falta el reembolso', 400)
   }
-  return markCashRefundPaid(id, input.cashier.email)
+  const refund = await markCashRefundPaid(id, input.cashier.email)
+  await markRefundPayoutPaid(refund.id)
+  return refund
 }

@@ -17,7 +17,7 @@
     "db:migrate": "tsx scripts/migrate-kv-to-postgres.ts",
     "db:migrate-events": "tsx scripts/migrate-events-to-postgres.ts",
     "test:db": "tsx --test server/db/concurrency.test.ts server/db/events.test.ts",
-    "test:week2": "tsx --test server/loginLimit.test.ts server/sinpe/creditRules.test.ts server/safeText.test.ts server/events/rate.test.ts server/events/ticket.test.ts"
+    "test:week2": "tsx --test server/loginLimit.test.ts server/sinpe/creditRules.test.ts server/sinpe/duplicateGuard.test.ts server/safeText.test.ts server/events/rate.test.ts server/events/ticket.test.ts server/events/fx.test.ts server/events/leftover.test.ts"
   },
   "dependencies": {
     "@neon/config": "^1.14.0",

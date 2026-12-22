@@ -29,7 +29,12 @@ import {
   updateProduct,
   freezeEventRate,
   closeMerchantEvent,
+  closeMerchantEventById,
   listCloseouts,
+  listPayouts,
+  markPayoutPaid,
+  eventStorageStatus,
+  latestFrozenRate,
 } from './service.js'
 import {
   addScreenClip,
@@ -62,6 +67,18 @@ export async function handleEventRoutes(
 
   if (method === 'GET' && path === '/api/events/venues') {
     return { status: 200, body: { venues: await listVenues() } }
+  }
+
+  if (method === 'GET' && path === '/api/events/frozen-rate') {
+    const settings = await latestFrozenRate()
+    return {
+      status: 200,
+      body: {
+        crcPerUsd: settings?.crcPerUsd,
+        rateSource: settings?.rateSource,
+        rateRecordedAt: settings?.rateRecordedAt,
+      },
+    }
   }
 
   if (method === 'GET' && path === '/api/events/catalog') {
@@ -256,13 +273,62 @@ export async function handleEventRoutes(
   }
 
   if (method === 'GET' && path === '/api/events/closeout') {
-    const merchant = requireMerchant(session)
-    return { status: 200, body: { closeouts: await listCloseouts(merchant.id) } }
+    const merchantId = resolveBarMerchantId(session, input.body.merchantId)
+    return { status: 200, body: { closeouts: await listCloseouts(merchantId) } }
   }
 
   if (method === 'POST' && path === '/api/events/closeout') {
+    if (session.role === 'admin') {
+      const merchantId = resolveBarMerchantId(session, input.body.merchantId)
+      return { status: 200, body: { closeout: await closeMerchantEventById(merchantId) } }
+    }
     const merchant = requireMerchant(session)
     return { status: 200, body: { closeout: await closeMerchantEvent(merchant) } }
+  }
+
+  if (method === 'GET' && path === '/api/events/payouts') {
+    if (session.role === 'admin') {
+      const merchantId = String(input.body.merchantId ?? '').trim()
+      return {
+        status: 200,
+        body: { payouts: await listPayouts(merchantId || undefined) },
+      }
+    }
+    const merchant = requireMerchant(session)
+    return { status: 200, body: { payouts: await listPayouts(merchant.id) } }
+  }
+
+  if (method === 'POST' && path === '/api/events/payout') {
+    const crcRaw = input.body.crcPaid ?? input.body.crc_paid
+    if (session.role === 'admin') {
+      return {
+        status: 200,
+        body: {
+          payout: await markPayoutPaid({
+            id: String(input.body.id ?? ''),
+            crcPaid: typeof crcRaw === 'number' ? crcRaw : Number(crcRaw),
+            note: String(input.body.note ?? ''),
+          }),
+        },
+      }
+    }
+    const merchant = requireMerchant(session)
+    return {
+      status: 200,
+      body: {
+        payout: await markPayoutPaid({
+          id: String(input.body.id ?? ''),
+          crcPaid: typeof crcRaw === 'number' ? crcRaw : Number(crcRaw),
+          note: String(input.body.note ?? ''),
+          merchantId: merchant.id,
+        }),
+      },
+    }
+  }
+
+  if (method === 'GET' && path === '/api/events/storage') {
+    requirePlatformAdmin(session)
+    return { status: 200, body: await eventStorageStatus() }
   }
 
   if (method === 'POST' && path === '/api/events/orders') {

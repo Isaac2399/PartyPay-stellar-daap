@@ -8,10 +8,12 @@ import {
   completeEventOrderByQr,
   fetchCloseouts,
   fetchMerchantOrders,
+  fetchPayouts,
   markEventOrderReady,
   markEventProductUnavailable,
+  markPayoutPaid,
 } from '@/lib/events/api'
-import type { EventCloseout } from '@/types/event'
+import type { EventCloseout, EventPayout } from '@/types/event'
 import { formatAmount } from '@/lib/stellar/useAccountBalances'
 import type { EventOrder } from '@/types/event'
 import { EventQrScanner } from './EventQrScanner'
@@ -42,6 +44,8 @@ export function MerchantOrderQueue({
   const [pendingLines, setPendingLines] = useState<Record<string, true>>({})
   const [readyIds, setReadyIds] = useState<Record<string, true>>({})
   const [closeout, setCloseout] = useState<EventCloseout | null>(null)
+  const [payouts, setPayouts] = useState<EventPayout[]>([])
+  const [crcPaid, setCrcPaid] = useState('')
   const [closing, setClosing] = useState(false)
   const [scannerReset, setScannerReset] = useState(0)
   const completingRef = useRef(false)
@@ -58,15 +62,20 @@ export function MerchantOrderQueue({
         setError(readableError(err))
       }
     })
-    if (!asAdmin) {
-      void fetchCloseouts()
-        .then((result) => {
-          if (!cancelled) {
-            setCloseout(result.closeouts[0] ?? null)
-          }
-        })
-        .catch(() => undefined)
-    }
+    void fetchCloseouts(asAdmin ? merchantId : undefined)
+      .then((result) => {
+        if (!cancelled) {
+          setCloseout(result.closeouts[0] ?? null)
+        }
+      })
+      .catch(() => undefined)
+    void fetchPayouts(asAdmin ? merchantId : undefined)
+      .then((result) => {
+        if (!cancelled) {
+          setPayouts(result.payouts)
+        }
+      })
+      .catch(() => undefined)
     const id = window.setInterval(() => {
       void reload().catch(() => undefined)
     }, 5000)
@@ -269,9 +278,10 @@ export function MerchantOrderQueue({
         </div>
       </div>
 
-      {!asAdmin ? (
-        <section className="space-y-2 rounded-[24px] bg-app-card p-4">
-          <h3 className="text-sm font-semibold">Cierre del evento</h3>
+      <section className="space-y-2 rounded-[24px] bg-app-card p-4">
+          <h3 className="text-sm font-semibold">
+            {closeout?.channel === 'store' ? 'Cierre de la tienda' : 'Cierre del evento'}
+          </h3>
           {closeout ? (
             <div className="space-y-1 text-sm text-white/80">
               <p>
@@ -304,8 +314,12 @@ export function MerchantOrderQueue({
             onClick={() => {
               setClosing(true)
               setError(null)
-              void closeEvent()
-                .then((result) => setCloseout(result.closeout))
+              void closeEvent(asAdmin ? merchantId : undefined)
+                .then((result) => {
+                  setCloseout(result.closeout)
+                  return fetchPayouts(asAdmin ? merchantId : undefined)
+                })
+                .then((result) => setPayouts(result.payouts))
                 .catch((err) => {
                   setErrorTitle('No se puede cerrar')
                   setError(readableError(err))
@@ -313,10 +327,75 @@ export function MerchantOrderQueue({
                 .finally(() => setClosing(false))
             }}
           >
-            {closing ? 'Cerrando…' : 'Cerrar evento'}
+            {closing ? 'Cerrando…' : closeout?.channel === 'store' ? 'Cerrar tienda' : 'Cerrar evento'}
           </button>
+          {payouts.length > 0 ? (
+            <div className="space-y-2 pt-2">
+              <p className="text-xs font-medium text-app-muted">Pagos en colones</p>
+              {payouts.slice(0, 4).map((payout) => (
+                <div key={payout.id} className="rounded-2xl bg-app-chip px-3 py-2 text-xs">
+                  <p>
+                    ₡{payout.crcAmount.toLocaleString('es-CR')} · {payout.usdcAmount}{' '}
+                    {payout.asset} · {payout.status === 'paid' ? 'Pagado' : 'Pendiente'}
+                  </p>
+                  {payout.stellarHash ? (
+                    <a
+                      className="block truncate text-app-accent"
+                      href={`https://stellar.expert/explorer/testnet/tx/${payout.stellarHash}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {payout.stellarHash}
+                    </a>
+                  ) : null}
+                  {payout.fxVarianceCrc != null ? (
+                    <p className="text-app-muted">
+                      Diferencia de cambio ₡{payout.fxVarianceCrc.toLocaleString('es-CR')}
+                    </p>
+                  ) : null}
+                </div>
+              ))}
+              {payouts.some((row) => row.status === 'pending_fiat' && row.kind !== 'customer_refund') ? (
+                <div className="flex gap-2">
+                  <input
+                    className="min-w-0 flex-1 rounded-xl bg-app-chip px-3 py-2 text-sm"
+                    inputMode="numeric"
+                    placeholder="Colones pagados"
+                    value={crcPaid}
+                    onChange={(e) => setCrcPaid(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="rounded-xl bg-app-accent px-3 py-2 text-xs font-medium"
+                    onClick={() => {
+                      const pending = payouts.find(
+                        (row) => row.status === 'pending_fiat' && row.kind !== 'customer_refund',
+                      )
+                      if (!pending) {
+                        return
+                      }
+                      void markPayoutPaid({
+                        id: pending.id,
+                        crcPaid: Number(crcPaid),
+                      })
+                        .then(() => fetchPayouts(asAdmin ? merchantId : undefined))
+                        .then((result) => {
+                          setPayouts(result.payouts)
+                          setCrcPaid('')
+                        })
+                        .catch((err) => {
+                          setErrorTitle('No se puede registrar el pago')
+                          setError(readableError(err))
+                        })
+                    }}
+                  >
+                    Marcar pagado
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </section>
-      ) : null}
 
       {done.length > 0 ? (
         <section className="space-y-2">

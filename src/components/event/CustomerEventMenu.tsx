@@ -414,16 +414,26 @@ export function CustomerEventMenu({
         </p>
         <p className="mt-1 flex items-baseline gap-2">
           <span className="text-4xl font-semibold tracking-tight tabular-nums">
-            {formatAmount(balances.loyalty)}
+            {venue?.crcPerUsd
+              ? formatCrc(Math.round(Number(balances.usdc) * venue.crcPerUsd))
+              : formatAmount(balances.usdc)}
           </span>
           <span className="text-lg font-medium text-white/55">
-            {stellarConfig.loyalty.code}
+            {venue?.crcPerUsd ? 'en saldo' : 'USDC'}
           </span>
+        </p>
+        <p className="mt-1 text-sm text-app-muted">
+          {formatAmount(balances.usdc)} USDC
+          {Number(balances.loyalty) > 0
+            ? ` · ${formatAmount(balances.loyalty)} ${stellarConfig.loyalty.code}`
+            : ''}
         </p>
         <h1 className="mt-4 text-2xl font-semibold">{venue?.title ?? 'Evento'}</h1>
         <p className="mt-1 text-base text-app-muted">
-          Suma lo que quieres, paga y retira en {venue?.pickupLabel ?? 'la barra'}{' '}
-          con tu número y QR. Sin comisión de red.
+          {venue?.mode === 'store'
+            ? `Tienda abierta. Puedes gastar el saldo que te quedó de un evento. Retiro en ${venue.pickupLabel}.`
+            : `Suma lo que quieres, paga y retira en ${venue?.pickupLabel ?? 'la barra'} con tu número y QR.`}{' '}
+          Sin comisión de red.
         </p>
       </div>
 
@@ -560,6 +570,7 @@ export function CustomerEventMenu({
               order={placed}
               products={products}
               busy={busy}
+              crcPerUsd={venue?.crcPerUsd}
               onReplace={(productId, replacementProductId) =>
                 void resolveLine(placed.id, productId, 'replace', replacementProductId)
               }
@@ -574,6 +585,7 @@ export function CustomerEventMenu({
                 order={order}
                 products={products}
                 busy={busy}
+                crcPerUsd={venue?.crcPerUsd}
                 onReplace={(productId, replacementProductId) =>
                   void resolveLine(order.id, productId, 'replace', replacementProductId)
                 }
@@ -587,12 +599,17 @@ export function CustomerEventMenu({
         <section className="grid gap-3 sm:grid-cols-2">
           <h2 className="col-span-full text-xl font-semibold">Recogidos</h2>
           {placed?.status === 'completed' ? (
-            <CustomerOrderTicket order={placed} compact />
+            <CustomerOrderTicket order={placed} compact crcPerUsd={venue?.crcPerUsd} />
           ) : null}
           {paidOrders
             .filter((order) => order.id !== placed?.id)
             .map((order) => (
-              <CustomerOrderTicket key={order.id} order={order} compact />
+              <CustomerOrderTicket
+                key={order.id}
+                order={order}
+                compact
+                crcPerUsd={venue?.crcPerUsd}
+              />
             ))}
         </section>
       ) : null}
@@ -601,7 +618,12 @@ export function CustomerEventMenu({
         <section className="grid gap-3 sm:grid-cols-2">
           <h2 className="col-span-full text-sm font-medium text-app-muted">Cancelados</h2>
           {cancelledOrders.map((order) => (
-            <CustomerOrderTicket key={order.id} order={order} compact />
+            <CustomerOrderTicket
+              key={order.id}
+              order={order}
+              compact
+              crcPerUsd={venue?.crcPerUsd}
+            />
           ))}
         </section>
       ) : null}
