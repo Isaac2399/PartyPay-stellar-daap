@@ -28,6 +28,7 @@ import {
   saveMerchantSettings,
   updateProduct,
   freezeEventRate,
+  freezeEventRateForMerchant,
   closeMerchantEvent,
   closeMerchantEventById,
   listCloseouts,
@@ -268,6 +269,16 @@ export async function handleEventRoutes(
   }
 
   if (method === 'POST' && path === '/api/events/rate') {
+    if (session.role === 'admin') {
+      const merchantId = String(input.body.merchantId ?? '').trim()
+      if (!merchantId) {
+        throw new AuthError('Elige la empresa del evento', 400)
+      }
+      return {
+        status: 200,
+        body: { settings: await freezeEventRateForMerchant(merchantId) },
+      }
+    }
     const merchant = requireMerchant(session)
     return { status: 200, body: { settings: await freezeEventRate(merchant) } }
   }

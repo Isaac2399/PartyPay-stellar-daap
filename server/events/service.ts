@@ -29,7 +29,12 @@ import {
   saveEventStore,
   updateEventStore,
 } from './store.js'
-import { crcFromUsdc, readEventRate } from './rate.js'
+import {
+  crcFromUsdc,
+  rateAlreadyFrozen,
+  readEventRate,
+  requireFrozenUsdcRate,
+} from './rate.js'
 import { nextTicketNumber } from './ticket.js'
 import { leftoverSpendAtStore, venueMode } from './leftover.js'
 import { fxVarianceCrc, merchantCrcDue } from './fx.js'
@@ -43,6 +48,7 @@ import type {
   EventAdminRow,
   EventFeeReceipt,
   EventPayout,
+  EventRateLog,
   EventSettings,
   EventVenue,
 } from './types.js'
@@ -390,6 +396,12 @@ export async function placeOrder(
   }
 
   const reserved = await reserveStock(merchantId, rawItems)
+  try {
+    requireFrozenUsdcRate(reserved.asset, settings)
+  } catch (error) {
+    await restoreStock(reserved.stockDelta)
+    throw error
+  }
   const split = splitPurchase(reserved.total, settings)
   if (split.feeAccount && split.feeAccount === customer.publicKey) {
     await restoreStock(reserved.stockDelta)
@@ -1119,31 +1131,62 @@ async function commitOrder(input: {
 export async function freezeEventRate(
   merchant: PublicUserLike,
 ): Promise<EventSettings> {
-  const rate = await readEventRate()
-  const store = await loadEventStore()
-  const previous = normalizeSettings(
-    store.settings[merchant.id] ?? {
-      merchantId: merchant.id,
-      title: venueTitle(undefined, merchant),
-      pickupLabel: 'Barra',
-      active: true,
-      feeBps: 0,
-      feeAccount: '',
-    },
-  )
-  const settings: EventSettings = {
-    ...previous,
-    crcPerUsd: rate.crcPerUsd,
-    rateSource: rate.source,
-    rateSourceId: rate.sourceId,
-    rateRecordedAt: rate.recordedAt,
-    rateFeedTimestamp: rate.feedTimestamp,
-    rateFallbackUsed: rate.fallbackUsed,
-    rateFallbackReason: rate.fallbackReason,
+  const existing = (await loadEventStore()).settings[merchant.id]
+  if (rateAlreadyFrozen(existing)) {
+    throw new AuthError(
+      'La tasa de este evento ya está congelada. No se vuelve a leer.',
+      409,
+    )
   }
-  store.settings[merchant.id] = settings
-  await saveEventStore(store)
-  return settings
+  const rate = await readEventRate()
+  return updateEventStore((store) => {
+    const previous = normalizeSettings(
+      store.settings[merchant.id] ?? {
+        merchantId: merchant.id,
+        title: venueTitle(undefined, merchant),
+        pickupLabel: 'Barra',
+        active: true,
+        feeBps: 0,
+        feeAccount: '',
+      },
+    )
+    if (rateAlreadyFrozen(previous)) {
+      throw new AuthError(
+        'La tasa de este evento ya está congelada. No se vuelve a leer.',
+        409,
+      )
+    }
+    const settings: EventSettings = {
+      ...previous,
+      crcPerUsd: rate.crcPerUsd,
+      rateSource: rate.source,
+      rateSourceId: rate.sourceId,
+      rateRecordedAt: rate.recordedAt,
+      rateFeedTimestamp: rate.feedTimestamp,
+      rateFallbackUsed: rate.fallbackUsed,
+      rateFallbackReason: rate.fallbackReason,
+    }
+    const entry: EventRateLog = {
+      merchantId: merchant.id,
+      crcPerUsd: rate.crcPerUsd,
+      source: rate.source,
+      sourceId: rate.sourceId,
+      recordedAt: rate.recordedAt,
+      feedTimestamp: rate.feedTimestamp,
+      fallbackUsed: rate.fallbackUsed,
+      fallbackReason: rate.fallbackReason,
+    }
+    store.settings[merchant.id] = settings
+    store.rateLog = [entry, ...(store.rateLog ?? [])]
+    return settings
+  })
+}
+
+export async function freezeEventRateForMerchant(
+  merchantId: string,
+): Promise<EventSettings> {
+  const merchant = await requireMerchantRecord(merchantId)
+  return freezeEventRate(merchant)
 }
 
 export async function closeMerchantEvent(

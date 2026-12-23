@@ -144,10 +144,10 @@ export async function fetchEventSettings() {
   return request<{ settings: EventSettings }>('/api/events/settings')
 }
 
-export async function freezeEventRate() {
+export async function freezeEventRate(merchantId?: string) {
   return request<{ settings: EventSettings }>('/api/events/rate', {
     method: 'POST',
-    body: JSON.stringify({}),
+    body: JSON.stringify(merchantId ? { merchantId } : {}),
   })
 }
 

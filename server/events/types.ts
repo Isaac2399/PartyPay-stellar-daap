@@ -155,6 +155,17 @@ export type EventAdminRow = {
   recentFees: EventFeeReceipt[]
 }
 
+export type EventRateLog = {
+  merchantId: string
+  crcPerUsd: number
+  source: 'reflector' | 'bccr'
+  sourceId: string
+  recordedAt: string
+  feedTimestamp: string
+  fallbackUsed: boolean
+  fallbackReason?: string
+}
+
 export type EventStoreData = {
   products: EventProduct[]
   orders: EventOrder[]
@@ -162,6 +173,7 @@ export type EventStoreData = {
   settings: Record<string, EventSettings>
   closeouts?: EventCloseout[]
   payouts?: EventPayout[]
+  rateLog?: EventRateLog[]
 }
 
 export type EventBoardOrder = {
