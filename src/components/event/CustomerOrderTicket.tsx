@@ -1,6 +1,7 @@
 import { QRCodeSVG } from 'qrcode.react'
 import type { EventOrder, EventProduct, EventProductPromo } from '@/types/event'
 import { formatAmount } from '@/lib/stellar/useAccountBalances'
+import { crcForAsset, formatCrc } from '@/lib/events/rate'
 
 const STATUS_LABEL: Record<EventOrder['status'], string> = {
   preparing: 'En preparación',
@@ -15,6 +16,7 @@ export function CustomerOrderTicket({
   compact = false,
   products = [],
   busy = false,
+  crcPerUsd,
   onReplace,
   onRefund,
 }: {
@@ -22,9 +24,15 @@ export function CustomerOrderTicket({
   compact?: boolean
   products?: EventProduct[]
   busy?: boolean
+  crcPerUsd?: number
   onReplace?: (productId: string, replacementProductId: string) => void
   onRefund?: (productId: string) => void
 }) {
+  const crc = crcForAsset(order.total, order.asset, crcPerUsd)
+  const totalLabel =
+    crc != null
+      ? `${formatCrc(crc)} · ${formatAmount(order.total)} ${order.asset}`
+      : `${formatAmount(order.total)} ${order.asset}`
   if (compact) {
     return (
       <article className="rounded-2xl bg-app-card px-4 py-3">
@@ -38,7 +46,7 @@ export function CustomerOrderTicket({
             </p>
           </div>
           <p className="shrink-0 text-sm tabular-nums">
-            {formatAmount(order.total)} {order.asset}
+            {totalLabel}
           </p>
         </div>
       </article>
@@ -144,7 +152,12 @@ export function CustomerOrderTicket({
         })}
       </ul>
       <p className="text-sm font-medium">
-        Total {formatAmount(order.total)} {order.asset}
+        Total {totalLabel}
+        {order.leftoverSpend ? (
+          <span className="mt-1 block text-xs text-app-muted">
+            Pagado con saldo que quedó de un evento.
+          </span>
+        ) : null}
       </p>
     </article>
   )

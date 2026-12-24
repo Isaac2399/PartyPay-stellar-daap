@@ -3,7 +3,7 @@ import { ErrorModal } from '@/components/feedback/ErrorModal'
 import { EventScreenPanel } from '@/components/admin/EventScreenPanel'
 import { MerchantEventCatalog } from '@/components/event/MerchantEventCatalog'
 import { MerchantOrderQueue } from '@/components/event/MerchantOrderQueue'
-import { fetchAdminEvents } from '@/lib/events/api'
+import { fetchAdminEvents, fetchEventStorage } from '@/lib/events/api'
 import { readableError } from '@/lib/auth/readableError'
 import { formatAmount } from '@/lib/stellar/useAccountBalances'
 import type { EventAdminRow } from '@/types/event'
@@ -14,6 +14,7 @@ export function AdminEventsPanel() {
   const [adminTab, setAdminTab] = useState<'carta' | 'pedidos' | 'pantalla'>('carta')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const [storage, setStorage] = useState<string | null>(null)
 
   async function reload() {
     const result = await fetchAdminEvents()
@@ -23,6 +24,17 @@ export function AdminEventsPanel() {
 
   useEffect(() => {
     let cancelled = false
+    void fetchEventStorage()
+      .then((result) => {
+        if (!cancelled) {
+          setStorage(
+            result.postgresOnly
+              ? 'Pedidos y cierres: solo Postgres'
+              : `Pedidos y cierres: ${result.backend}`,
+          )
+        }
+      })
+      .catch(() => undefined)
     void reload()
       .then((rows) => {
         if (!cancelled && rows.length > 0 && !selectedId) {
@@ -54,6 +66,7 @@ export function AdminEventsPanel() {
           Elige una empresa para ver su carta, editar todos los campos, productos
           y activar o desactivar el evento.
         </p>
+        {storage ? <p className="text-xs text-app-muted">{storage}</p> : null}
         {loading ? <p className="text-sm text-app-muted">Cargando eventos…</p> : null}
         {!loading && events.length === 0 ? (
           <p className="text-sm text-app-muted">Todavía no hay empresas registradas.</p>

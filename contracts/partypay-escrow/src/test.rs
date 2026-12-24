@@ -774,3 +774,33 @@ fn revise_keeps_the_other_line_and_rejects_a_short_replacement() {
         0
     );
 }
+
+#[test]
+fn checkout_hold_keeps_the_claim_until_one_settlement() {
+    let (env, client, admin, merchant, customer, token, token_admin) = setup(0);
+    client.set_event_fee(&admin, &merchant, &0, &merchant);
+    token_admin.mint(&customer, &5_000);
+    client.register_product(&merchant, &product_id(&env, "birra"), &1_000, &4, &0, &0, &0);
+
+    client.checkout_hold(&customer, &merchant, &token.address, &one_line(&env, "birra", 1));
+    client.checkout_hold(&customer, &merchant, &token.address, &one_line(&env, "birra", 1));
+
+    assert_eq!(token.balance(&merchant), 0);
+    assert_eq!(client.get_merchant_balance(&merchant), 2_000);
+    assert_eq!(client.get_vault_balance(&token.address), 2_000);
+
+    client.settle_merchant(&merchant, &token.address);
+    assert_eq!(token.balance(&merchant), 2_000);
+    assert_eq!(client.get_merchant_balance(&merchant), 0);
+    assert_eq!(client.get_vault_balance(&token.address), 0);
+}
+
+#[test]
+fn refund_unspent_returns_the_token_to_the_treasury() {
+    let (_env, client, _admin, _merchant, customer, token, token_admin) = setup(0);
+    let treasury = Address::generate(&_env);
+    token_admin.mint(&customer, &2_000);
+    client.refund_unspent(&customer, &token.address, &750, &treasury);
+    assert_eq!(token.balance(&customer), 1_250);
+    assert_eq!(token.balance(&treasury), 750);
+}

@@ -144,12 +144,66 @@ export async function fetchEventSettings() {
   return request<{ settings: EventSettings }>('/api/events/settings')
 }
 
+export async function freezeEventRate() {
+  return request<{ settings: EventSettings }>('/api/events/rate', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+}
+
+export async function closeEvent(merchantId?: string) {
+  return request<{ closeout: import('@/types/event').EventCloseout }>('/api/events/closeout', {
+    method: 'POST',
+    body: JSON.stringify(merchantId ? { merchantId } : {}),
+  })
+}
+
+export async function fetchCloseouts(merchantId?: string) {
+  const query = merchantId ? `?merchantId=${encodeURIComponent(merchantId)}` : ''
+  return request<{ closeouts: import('@/types/event').EventCloseout[] }>(
+    `/api/events/closeout${query}`,
+  )
+}
+
+export async function fetchPayouts(merchantId?: string) {
+  const query = merchantId ? `?merchantId=${encodeURIComponent(merchantId)}` : ''
+  return request<{ payouts: import('@/types/event').EventPayout[] }>(
+    `/api/events/payouts${query}`,
+  )
+}
+
+export async function markPayoutPaid(input: {
+  id: string
+  crcPaid: number
+  note?: string
+}) {
+  return request<{ payout: import('@/types/event').EventPayout }>('/api/events/payout', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export async function fetchFrozenRate() {
+  return request<{
+    crcPerUsd?: number
+    rateSource?: 'reflector' | 'bccr'
+    rateRecordedAt?: string
+  }>('/api/events/frozen-rate')
+}
+
+export async function fetchEventStorage() {
+  return request<{ backend: 'postgres' | 'kv' | 'file'; postgresOnly: boolean }>(
+    '/api/events/storage',
+  )
+}
+
 export async function saveEventSettings(input: {
   title: string
   pickupLabel: string
   active: boolean
   feePercent: string
   feeAccount: string
+  mode?: 'event' | 'store'
 }) {
   return request<{ settings: EventSettings }>('/api/events/settings', {
     method: 'PUT',
@@ -176,6 +230,7 @@ export async function saveAdminEvent(input: {
   active: boolean
   feePercent: string
   feeAccount: string
+  mode?: 'event' | 'store'
 }) {
   return request<{ settings: EventSettings }>('/api/events/admin', {
     method: 'PUT',

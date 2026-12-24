@@ -285,6 +285,17 @@ pub struct SaleRevised {
     pub new_gross: i128,
 }
 
+/// Saldo que el cliente no gastó y vuelve a la tesorería del evento.
+#[contractevent]
+pub struct UnspentRefunded {
+    #[topic]
+    pub customer: Address,
+    #[topic]
+    pub token: Address,
+    pub treasury: Address,
+    pub amount: i128,
+}
+
 /// Split aplicado. `gross = fee + net` y ambos salieron de la bóveda.
 #[contractevent]
 pub struct MerchantSettled {
@@ -528,6 +539,79 @@ impl PartyPayEscrow {
         deposit_into(&env, &customer, gross, &token)?;
         settle_open_claim(&env, &admin, &merchant, &token)?;
         Ok(CheckoutReceipt { sale_id, gross })
+    }
+
+    /// Cobra el pedido y deja el reclamo abierto hasta `settle_merchant`.
+    ///
+    /// El stock baja y el bruto entra a la bóveda en esta llamada. El comercio
+    /// no recibe el neto hasta el cierre del evento, en una sola transacción.
+    pub fn checkout_hold(
+        env: Env,
+        customer: Address,
+        merchant: Address,
+        token: Address,
+        lines: Vec<SaleLine>,
+    ) -> Result<CheckoutReceipt, Error> {
+        ensure_initialized(&env)?;
+        let admin = require_admin(&env)?;
+        admin.require_auth();
+        customer.require_auth();
+
+        let (gross, priced) = apply_sale(&env, &merchant, &lines)?;
+        let rule = event_fee(&env, &merchant);
+        let sale_fee_bps = match &rule {
+            Some(rule) => rule.fee_bps,
+            None => fee_bps(&env)?,
+        };
+        let treasury = match &rule {
+            Some(rule) => rule.treasury.clone(),
+            None => admin.clone(),
+        };
+        let sale_id = store_sale(
+            &env,
+            &SaleReceipt {
+                customer: customer.clone(),
+                merchant: merchant.clone(),
+                token: token.clone(),
+                treasury,
+                fee_bps: sale_fee_bps,
+                lines: priced,
+                gross,
+                open: true,
+            },
+        )?;
+        if gross == 0 {
+            return Ok(CheckoutReceipt { sale_id, gross });
+        }
+        deposit_into(&env, &customer, gross, &token)?;
+        Ok(CheckoutReceipt { sale_id, gross })
+    }
+
+    /// Devuelve a la tesorería el USDC que el cliente no gastó.
+    ///
+    /// El cliente firma. El contrato no guarda ese saldo: solo mueve el token
+    /// y deja el evento en el libro, para que el hash sea la prueba del reembolso.
+    pub fn refund_unspent(
+        env: Env,
+        customer: Address,
+        token: Address,
+        amount: i128,
+        treasury: Address,
+    ) -> Result<(), Error> {
+        ensure_initialized(&env)?;
+        if amount <= 0 {
+            return Err(Error::InvalidAmount);
+        }
+        customer.require_auth();
+        TokenClient::new(&env, &token).transfer(&customer, &treasury, &amount);
+        UnspentRefunded {
+            customer,
+            token,
+            treasury,
+            amount,
+        }
+        .publish(&env);
+        Ok(())
     }
 
     /// Cambia una venta ya cobrada, o la reembolsa si `lines` queda vacío.

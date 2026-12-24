@@ -3,11 +3,19 @@ import { Horizon } from '@stellar/stellar-sdk'
 import {
   ensureUserLoyaltyTrustline,
   findUserById,
+  secretKeyForUser,
   superAdminPublicKey,
   type PublicUser,
 } from '../auth.js'
 import { AuthError } from '../errors.js'
-import { horizonUrl, loyaltyAssetFromEnv } from '../provisionAccount.js'
+import { refundUnspentThroughEscrow } from '../escrowContract.js'
+import {
+  latestFrozenRate,
+  markRefundPayoutPaid,
+  recordRefundPayout,
+} from '../events/service.js'
+import { crcFromUsdc } from '../events/rate.js'
+import { horizonUrl, loyaltyAssetFromEnv, usdcAssetFromEnv } from '../provisionAccount.js'
 import { formatSinpePhone } from '../sinpe/code.js'
 import { calculateRojos, CRC_PER_ROJO, formatRojosAmount } from '../sinpe/convert.js'
 import { creditLoyaltyFromTreasury, submitCustodialPayment } from '../submitPayment.js'
@@ -117,7 +125,7 @@ export async function refundCustomerBalance(
   const available = raw && 'balance' in raw ? raw.balance : '0'
   const rojos = Number(available)
   if (!Number.isFinite(rojos) || rojos <= 0) {
-    throw new AuthError('No tienes ROJOS para reembolsar', 400)
+    return refundUsdcBalance(user, phone, phoneDisplay)
   }
   const amount = formatRojosAmount(rojos)
   const destination = superAdminPublicKey()
@@ -142,6 +150,74 @@ export async function refundCustomerBalance(
     status: 'pending_cash',
     createdAt: new Date().toISOString(),
   })
+  await recordRefundPayout({
+    refundId: refund.id,
+    asset: loyalty.getCode(),
+    usdcAmount: amount,
+    crcAmount,
+    stellarHash: paid.hash,
+  })
+  const colones = crcAmount.toLocaleString('es-CR')
+  return {
+    refund,
+    message: `Reembolso listo. Te enviamos ₡${colones} por SINPE Móvil al ${phoneDisplay}.`,
+  }
+}
+
+async function refundUsdcBalance(
+  user: PublicUser,
+  phone: string,
+  phoneDisplay: string,
+): Promise<{ refund: CashRefund; message: string }> {
+  const usdc = usdcAssetFromEnv()
+  const server = new Horizon.Server(horizonUrl())
+  const account = await server.loadAccount(user.publicKey)
+  const raw = account.balances.find((entry) => {
+    if (entry.asset_type === 'native' || entry.asset_type === 'liquidity_pool_shares') {
+      return false
+    }
+    return entry.asset_code === usdc.getCode() && entry.asset_issuer === usdc.getIssuer()
+  })
+  const available = raw && 'balance' in raw ? raw.balance : '0'
+  const amount = Number(available)
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new AuthError('No tienes saldo para reembolsar', 400)
+  }
+  const rate = await latestFrozenRate()
+  if (!rate?.crcPerUsd) {
+    throw new AuthError(
+      'Falta la tasa congelada del evento para calcular los colones del reembolso',
+      409,
+    )
+  }
+  const hash = await refundUnspentThroughEscrow({
+    customerSecret: await secretKeyForUser(user.id),
+    asset: 'USDC',
+    amount: available,
+    treasury: superAdminPublicKey(),
+  })
+  const crcAmount = crcFromUsdc(available, rate.crcPerUsd)
+  const refund = await insertCashRefund({
+    id: randomUUID(),
+    userId: user.id,
+    email: user.email,
+    publicKey: user.publicKey,
+    rojos: available,
+    asset: 'USDC',
+    crcAmount,
+    phone,
+    phoneDisplay,
+    stellarHash: hash,
+    status: 'pending_cash',
+    createdAt: new Date().toISOString(),
+  })
+  await recordRefundPayout({
+    refundId: refund.id,
+    asset: 'USDC',
+    usdcAmount: available,
+    crcAmount,
+    stellarHash: hash,
+  })
   const colones = crcAmount.toLocaleString('es-CR')
   return {
     refund,
@@ -157,5 +233,7 @@ export async function settleCashRefund(input: {
   if (!id) {
     throw new AuthError('Falta el reembolso', 400)
   }
-  return markCashRefundPaid(id, input.cashier.email)
+  const refund = await markCashRefundPaid(id, input.cashier.email)
+  await markRefundPayoutPaid(refund.id)
+  return refund
 }

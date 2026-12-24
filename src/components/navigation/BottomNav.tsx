@@ -62,7 +62,7 @@ export function SideNav() {
   const items = useNavItems()
   return (
     <nav className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-white/5 bg-black/85 px-4 py-6 backdrop-blur-md lg:flex">
-      <p className="px-3 text-lg font-semibold tracking-tight text-app-accent">Stellar Pay</p>
+      <p className="px-3 text-lg font-semibold tracking-tight text-app-accent">PartyPay</p>
       <div className="mt-8 grid gap-1">
         {items.map((item) => (
           <NavLink

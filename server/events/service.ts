@@ -7,6 +7,7 @@ import {
   recoverSaleId,
   escrowAdminPublicKey,
   publishEventFee,
+  settleMerchantClaim,
   readSaleOpen,
   registerCatalogProduct,
   reviseSale,
@@ -22,15 +23,26 @@ import { loadStore } from '../userStore.js'
 import { notifyOrderReady } from './push.js'
 import { parsePickupQr, serializePickupQr } from './qr.js'
 import { emptyBoardScreen, publicBoardScreen, type EventBoardScreen } from './screen.js'
-import { loadEventStore, saveEventStore, updateEventStore } from './store.js'
+import {
+  eventsPostgresReady,
+  loadEventStore,
+  saveEventStore,
+  updateEventStore,
+} from './store.js'
+import { crcFromUsdc, readEventRate } from './rate.js'
+import { nextTicketNumber } from './ticket.js'
+import { leftoverSpendAtStore, venueMode } from './leftover.js'
+import { fxVarianceCrc, merchantCrcDue } from './fx.js'
 import type {
   EventBoardOrder,
+  EventCloseout,
   EventOrder,
   EventOrderItem,
   EventProduct,
   EventProductPromo,
   EventAdminRow,
   EventFeeReceipt,
+  EventPayout,
   EventSettings,
   EventVenue,
 } from './types.js'
@@ -64,6 +76,8 @@ export function publicOrder(order: EventOrder, includeSecret: boolean) {
     createdAt: order.createdAt,
     readyAt: order.readyAt,
     completedAt: order.completedAt,
+    channel: order.channel ?? 'event',
+    leftoverSpend: Boolean(order.leftoverSpend),
   }
 }
 
@@ -82,6 +96,10 @@ export async function listVenues(options?: {
         productCount: store.products.filter(
           (product) => product.merchantId === pinned.user.id && product.active,
         ).length,
+        crcPerUsd: settings?.crcPerUsd,
+        rateSource: settings?.rateSource,
+        rateRecordedAt: settings?.rateRecordedAt,
+        mode: venueMode(settings),
       },
     ]
   }
@@ -105,6 +123,10 @@ export async function listVenues(options?: {
       title: venueTitle(settings, user),
       pickupLabel: settings?.pickupLabel || 'Barra',
       productCount,
+      crcPerUsd: settings?.crcPerUsd,
+      rateSource: settings?.rateSource,
+      rateRecordedAt: settings?.rateRecordedAt,
+      mode: venueMode(settings),
     }
   })
 }
@@ -130,6 +152,10 @@ export async function getCatalog(
       pickupLabel: settings?.pickupLabel || 'Barra',
       productCount: store.products.filter((p) => p.merchantId === merchantId && p.active)
         .length,
+      crcPerUsd: settings?.crcPerUsd,
+      rateSource: settings?.rateSource,
+      rateRecordedAt: settings?.rateRecordedAt,
+      mode: venueMode(settings),
     },
     products: store.products.filter((p) => p.merchantId === merchantId && p.active),
   }
@@ -205,6 +231,14 @@ export async function saveMerchantSettings(
     active: parseActive(input.active, previous?.active ?? true),
     feeBps,
     feeAccount,
+    crcPerUsd: previous?.crcPerUsd,
+    rateSource: previous?.rateSource,
+    rateSourceId: previous?.rateSourceId,
+    rateRecordedAt: previous?.rateRecordedAt,
+    rateFeedTimestamp: previous?.rateFeedTimestamp,
+    rateFallbackUsed: previous?.rateFallbackUsed,
+    rateFallbackReason: previous?.rateFallbackReason,
+    mode: parseMode(input.mode, previous?.mode),
   }
   const treasury = feeBps > 0 ? feeAccount : merchant.publicKey
   const hash = await publishEventFee({
@@ -404,6 +438,7 @@ export async function placeOrder(
         customerSecret: await secretKeyForUser(customer.id),
         merchant: merchant.publicKey,
         asset: reserved.asset,
+        holdSettlement: settleOnClose(),
         lines: reserved.stockDelta.map((line) => ({
           productId: line.productId,
           qty: line.qty,
@@ -1009,13 +1044,11 @@ async function reserveStock(
     total += line
   }
 
-  const nextNumber = (store.counters[merchantId] ?? 0) + 1
-  store.counters[merchantId] = nextNumber
   await saveEventStore(store)
 
   return {
     merchantId,
-    orderNumber: String(nextNumber).padStart(3, '0'),
+    orderNumber: '',
     items,
     total: formatAmount(total),
     asset,
@@ -1046,32 +1079,271 @@ async function commitOrder(input: {
   feeAccount: string
   feeBps: number
 }): Promise<EventOrder> {
-  const settings = (await loadEventStore()).settings[input.merchant.id]
-  const order: EventOrder = {
-    id: randomUUID(),
-    merchantId: input.merchant.id,
-    merchantName: venueTitle(settings, input.merchant),
-    customerId: input.customer.id,
-    customerEmail: input.customer.email,
-    orderNumber: input.reserved.orderNumber,
-    pickupLabel: input.reserved.pickupLabel,
-    pickupToken: randomBytes(16).toString('hex'),
-    items: input.reserved.items,
-    total: input.reserved.total,
-    asset: input.reserved.asset,
-    status: 'preparing',
-    stellarHash: input.stellarHash,
-    saleId: input.saleId,
-    fee: input.fee,
-    net: input.net,
-    feeAccount: input.feeAccount,
-    feeBps: input.feeBps,
-    createdAt: new Date().toISOString(),
-  }
+  return updateEventStore((store) => {
+    const settings = store.settings[input.merchant.id]
+    const ticket = nextTicketNumber(store.counters[input.merchant.id])
+    store.counters[input.merchant.id] = ticket.next
+    const order: EventOrder = {
+      id: randomUUID(),
+      merchantId: input.merchant.id,
+      merchantName: venueTitle(settings, input.merchant),
+      customerId: input.customer.id,
+      customerEmail: input.customer.email,
+      orderNumber: ticket.label,
+      pickupLabel: input.reserved.pickupLabel,
+      pickupToken: randomBytes(16).toString('hex'),
+      items: input.reserved.items,
+      total: input.reserved.total,
+      asset: input.reserved.asset,
+      status: 'preparing',
+      stellarHash: input.stellarHash,
+      saleId: input.saleId,
+      fee: input.fee,
+      net: input.net,
+      feeAccount: input.feeAccount,
+      feeBps: input.feeBps,
+      createdAt: new Date().toISOString(),
+      channel: venueMode(settings),
+      leftoverSpend: leftoverSpendAtStore({
+        customerId: input.customer.id,
+        merchantId: input.merchant.id,
+        mode: venueMode(settings),
+        orders: store.orders,
+      }),
+    }
+    store.orders.unshift(order)
+    return order
+  })
+}
+
+export async function freezeEventRate(
+  merchant: PublicUserLike,
+): Promise<EventSettings> {
+  const rate = await readEventRate()
   const store = await loadEventStore()
-  store.orders.unshift(order)
+  const previous = normalizeSettings(
+    store.settings[merchant.id] ?? {
+      merchantId: merchant.id,
+      title: venueTitle(undefined, merchant),
+      pickupLabel: 'Barra',
+      active: true,
+      feeBps: 0,
+      feeAccount: '',
+    },
+  )
+  const settings: EventSettings = {
+    ...previous,
+    crcPerUsd: rate.crcPerUsd,
+    rateSource: rate.source,
+    rateSourceId: rate.sourceId,
+    rateRecordedAt: rate.recordedAt,
+    rateFeedTimestamp: rate.feedTimestamp,
+    rateFallbackUsed: rate.fallbackUsed,
+    rateFallbackReason: rate.fallbackReason,
+  }
+  store.settings[merchant.id] = settings
   await saveEventStore(store)
-  return order
+  return settings
+}
+
+export async function closeMerchantEvent(
+  merchant: PublicUserLike,
+): Promise<EventCloseout> {
+  const store = await loadEventStore()
+  const settings = store.settings[merchant.id]
+  const paid = store.orders.filter(
+    (order) =>
+      order.merchantId === merchant.id &&
+      Boolean(order.stellarHash) &&
+      order.status !== 'cancelled',
+  )
+  if (paid.length === 0) {
+    throw new AuthError('No hay pedidos cobrados para cerrar', 400)
+  }
+  const asset = paid[0]?.asset ?? 'USDC'
+  let gross = 0n
+  let fee = 0n
+  let net = 0n
+  const checkoutHashes: string[] = []
+  for (const order of paid) {
+    gross += decimalToStroops(order.total)
+    fee += decimalToStroops(order.fee ?? '0')
+    net += decimalToStroops(order.net ?? order.total)
+    if (order.stellarHash) {
+      checkoutHashes.push(order.stellarHash)
+    }
+  }
+  let settleHash: string | undefined
+  let note =
+    'Cada checkout de este contrato liquida al comercio en la misma transacción. El resumen queda atado a esos hashes.'
+  if (settleOnClose()) {
+    settleHash = await settleMerchantClaim({
+      merchant: merchant.publicKey,
+      asset,
+    })
+    note =
+      'Cierre en una transacción: settle_merchant pagó el reclamo acumulado de este evento.'
+  }
+  const netAmount = stroopsToAmount(net)
+  const crcNet = settings?.crcPerUsd
+    ? crcFromUsdc(netAmount, settings.crcPerUsd)
+    : undefined
+  const channel = venueMode(settings)
+  const closeout: EventCloseout = {
+    id: randomUUID(),
+    merchantId: merchant.id,
+    createdAt: new Date().toISOString(),
+    orderCount: paid.length,
+    asset,
+    gross: stroopsToAmount(gross),
+    fee: stroopsToAmount(fee),
+    net: netAmount,
+    crcNet,
+    crcPerUsd: settings?.crcPerUsd,
+    channel,
+    checkoutHashes,
+    settleHash,
+    note,
+  }
+  const payout: EventPayout | undefined =
+    crcNet != null
+      ? {
+          id: randomUUID(),
+          kind: channel === 'store' ? 'store_closeout' : 'merchant_closeout',
+          merchantId: merchant.id,
+          closeoutId: closeout.id,
+          asset,
+          usdcAmount: netAmount,
+          crcAmount: crcNet,
+          stellarHash: settleHash ?? checkoutHashes[0],
+          status: 'pending_fiat',
+          createdAt: closeout.createdAt,
+          note: 'Pago en colones pendiente. El comercio no absorbe una pérdida de cambio.',
+        }
+      : undefined
+  await updateEventStore((current) => {
+    current.closeouts = [closeout, ...(current.closeouts ?? [])]
+    if (payout) {
+      current.payouts = [payout, ...(current.payouts ?? [])]
+    }
+  })
+  return closeout
+}
+
+export async function listCloseouts(merchantId: string): Promise<EventCloseout[]> {
+  const store = await loadEventStore()
+  return (store.closeouts ?? []).filter((row) => row.merchantId === merchantId)
+}
+
+export async function closeMerchantEventById(
+  merchantId: string,
+): Promise<EventCloseout> {
+  const merchant = await requireMerchantRecord(merchantId)
+  return closeMerchantEvent(merchant)
+}
+
+export async function listPayouts(merchantId?: string): Promise<EventPayout[]> {
+  const store = await loadEventStore()
+  const rows = store.payouts ?? []
+  return merchantId ? rows.filter((row) => row.merchantId === merchantId) : rows
+}
+
+export async function markPayoutPaid(input: {
+  id: string
+  crcPaid: number
+  note?: string
+  merchantId?: string
+}): Promise<EventPayout> {
+  const id = input.id.trim()
+  if (!id) {
+    throw new AuthError('Falta el pago', 400)
+  }
+  const crcPaid = Math.round(Number(input.crcPaid))
+  if (!Number.isFinite(crcPaid) || crcPaid < 0) {
+    throw new AuthError('Indica los colones pagados', 400)
+  }
+  return updateEventStore((store) => {
+    const payout = (store.payouts ?? []).find((row) => row.id === id)
+    if (!payout) {
+      throw new AuthError('Pago no encontrado', 404)
+    }
+    if (input.merchantId && payout.merchantId !== input.merchantId) {
+      throw new AuthError('Ese pago no es de esta empresa', 403)
+    }
+    payout.crcPaid = crcPaid
+    payout.fxVarianceCrc = fxVarianceCrc(payout.crcAmount, crcPaid)
+    payout.status = 'paid'
+    payout.paidAt = new Date().toISOString()
+    const due = merchantCrcDue(payout.crcAmount, crcPaid)
+    payout.note =
+      input.note?.trim() ||
+      `Pagado ₡${crcPaid.toLocaleString('es-CR')}. Al comercio le corresponden ₡${due.toLocaleString('es-CR')}.`
+    return payout
+  })
+}
+
+export async function recordRefundPayout(input: {
+  refundId: string
+  asset: string
+  usdcAmount: string
+  crcAmount: number
+  stellarHash?: string
+}): Promise<void> {
+  await updateEventStore((store) => {
+    const payout: EventPayout = {
+      id: randomUUID(),
+      kind: 'customer_refund',
+      refundId: input.refundId,
+      asset: input.asset,
+      usdcAmount: input.usdcAmount,
+      crcAmount: input.crcAmount,
+      stellarHash: input.stellarHash,
+      status: 'pending_fiat',
+      createdAt: new Date().toISOString(),
+      note: 'Reembolso en colones pendiente por SINPE.',
+    }
+    store.payouts = [payout, ...(store.payouts ?? [])]
+  })
+}
+
+export async function markRefundPayoutPaid(refundId: string): Promise<void> {
+  await updateEventStore((store) => {
+    const payout = (store.payouts ?? []).find(
+      (row) => row.kind === 'customer_refund' && row.refundId === refundId,
+    )
+    if (!payout || payout.status === 'paid') {
+      return
+    }
+    payout.status = 'paid'
+    payout.paidAt = new Date().toISOString()
+    payout.crcPaid = payout.crcAmount
+    payout.fxVarianceCrc = 0
+  })
+}
+
+export async function eventStorageStatus(): Promise<{
+  backend: 'postgres' | 'kv' | 'file'
+  postgresOnly: boolean
+}> {
+  if (await eventsPostgresReady()) {
+    return { backend: 'postgres', postgresOnly: true }
+  }
+  const kv = Boolean(
+    (process.env.KV_REST_API_URL ?? process.env.UPSTASH_REDIS_REST_URL ?? '').trim() &&
+      (process.env.KV_REST_API_TOKEN ?? process.env.UPSTASH_REDIS_REST_TOKEN ?? '').trim(),
+  )
+  return { backend: kv ? 'kv' : 'file', postgresOnly: false }
+}
+
+export function settleOnClose(): boolean {
+  return (process.env.EVENT_SETTLE_ON_CLOSE ?? '').trim() === '1'
+}
+
+export async function latestFrozenRate(): Promise<EventSettings | undefined> {
+  const store = await loadEventStore()
+  return Object.values(store.settings)
+    .filter((row) => row.crcPerUsd && row.rateRecordedAt)
+    .sort((a, b) => (b.rateRecordedAt ?? '').localeCompare(a.rateRecordedAt ?? ''))[0]
 }
 
 function lineTotal(product: EventProduct, qty: number): number {
@@ -1135,10 +1407,10 @@ function requireStock(value: unknown): number {
 function resolveAsset(value: unknown): string {
   const requested = String(value ?? '').trim().toUpperCase()
   const loyalty = loyaltyAssetFromEnv().getCode().toUpperCase()
-  if (!requested || requested === loyalty) {
-    return loyalty
+  if (!requested || requested === 'USDC') {
+    return 'USDC'
   }
-  if (requested === 'USDC' || requested === 'XLM') {
+  if (requested === loyalty || requested === 'XLM') {
     return requested
   }
   throw new AuthError('Asset no soportado', 400)
@@ -1305,7 +1577,22 @@ function normalizeSettings(settings: EventSettings): EventSettings {
     active: settings.active !== false,
     feeBps: settings.feeBps ?? 0,
     feeAccount: settings.feeAccount ?? '',
+    mode: venueMode(settings),
   }
+}
+
+function parseMode(
+  value: unknown,
+  fallback: EventSettings['mode'],
+): 'event' | 'store' {
+  const raw = String(value ?? '').trim().toLowerCase()
+  if (raw === 'store' || raw === 'tienda') {
+    return 'store'
+  }
+  if (raw === 'event' || raw === 'evento') {
+    return 'event'
+  }
+  return venueMode({ mode: fallback })
 }
 
 function parseActive(value: unknown, fallback: boolean): boolean {

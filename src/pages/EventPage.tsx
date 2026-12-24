@@ -39,7 +39,7 @@ export default function EventPage() {
           <p className="text-xs font-medium uppercase tracking-wide text-app-accent">
             Empresa
           </p>
-          <h1 className="mt-1 text-xl font-semibold">Barra del evento</h1>
+          <h1 className="mt-1 text-xl font-semibold">Barra o tienda</h1>
         </div>
         <div className="grid grid-cols-2 gap-2">
           <button
@@ -117,7 +117,8 @@ export default function EventPage() {
           >
             <h2 className="text-2xl font-semibold">{venue.title}</h2>
             <p className="mt-2 text-base text-app-muted">
-              {venue.productCount} productos · retiro en {venue.pickupLabel}
+              {venue.mode === 'store' ? 'Tienda' : 'Evento'} · {venue.productCount} productos ·
+              retiro en {venue.pickupLabel}
             </p>
           </button>
         ))}

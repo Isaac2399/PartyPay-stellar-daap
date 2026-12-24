@@ -36,9 +36,9 @@ export async function requestPasswordReset(emailRaw: string): Promise<ResetReque
     if (mode === 'resend') {
       await sendPasswordMail({
         to: email,
-        subject: 'Tu cuenta de Stellar Pay entra con Google',
+        subject: 'Tu cuenta de PartyPay entra con Google',
         text: [
-          'Recibimos una solicitud para cambiar la contraseña de tu cuenta en Stellar Pay.',
+          'Recibimos una solicitud para cambiar la contraseña de tu cuenta en PartyPay.',
           '',
           'Esa cuenta entra con Google, así que no hay una contraseña que restablecer.',
           'En el inicio de sesión usa el botón de Google.',
@@ -82,9 +82,9 @@ export async function requestPasswordReset(emailRaw: string): Promise<ResetReque
   try {
     await sendPasswordMail({
       to: email,
-      subject: 'Restablece tu contraseña de Stellar Pay',
+      subject: 'Restablece tu contraseña de PartyPay',
       text: [
-        'Recibimos una solicitud para cambiar la contraseña de tu cuenta en Stellar Pay.',
+        'Recibimos una solicitud para cambiar la contraseña de tu cuenta en PartyPay.',
         '',
         'Abre este enlace para elegir una contraseña nueva. Vence en 30 minutos y solo se puede usar una vez:',
         url,
@@ -207,7 +207,7 @@ async function senderAddress(): Promise<string> {
       503,
     )
   }
-  const from = `Stellar Pay <no-reply@${domain}>`
+  const from = `PartyPay <no-reply@${domain}>`
   cachedSender = { at: Date.now(), from }
   return from
 }

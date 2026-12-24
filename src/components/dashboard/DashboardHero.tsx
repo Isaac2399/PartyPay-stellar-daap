@@ -10,6 +10,7 @@ import {
 import { formatAmount } from '@/lib/stellar/useAccountBalances'
 import { hasUsdcTrustline, type AccountBalances } from '@/lib/stellar/getBalances'
 import { stellarConfig } from '@/lib/stellar/config'
+import { formatCrc } from '@/lib/events/rate'
 import { AddFundsSheet } from '@/components/dashboard/DepositOnRamp'
 import {
   displayNameFromEmail,
@@ -30,6 +31,9 @@ type DashboardHeroProps = {
   onRojosCredited?: () => void
   /** Vista cliente: solo el saldo ROJOS, sin XLM, USDC ni envío. */
   loyaltyOnly?: boolean
+  /** Sprint USDC: la cartera muestra colones primero. */
+  usdcFirst?: boolean
+  crcPerUsd?: number
   /** Botones que van en la misma columna que Agregar ROJOS. */
   customerActions?: ReactNode
 }
@@ -48,9 +52,11 @@ export function DashboardHero({
   onDepositCompleted,
   onRojosCredited,
   loyaltyOnly = false,
+  usdcFirst = false,
+  crcPerUsd,
   customerActions,
 }: DashboardHeroProps) {
-  const [asset, setAsset] = useState<AssetKey>('loyalty')
+  const [asset, setAsset] = useState<AssetKey>(usdcFirst ? 'usdc' : 'loyalty')
   const [copied, setCopied] = useState(false)
   const [receiveOpen, setReceiveOpen] = useState(false)
 
@@ -60,6 +66,9 @@ export function DashboardHero({
       code: stellarConfig.loyalty.code,
       value: balances.loyalty,
     }
+    if (usdcFirst) {
+      return [{ key: 'usdc' as const, code: 'USDC', value: balances.usdc }]
+    }
     if (loyaltyOnly) {
       return [loyalty]
     }
@@ -68,7 +77,7 @@ export function DashboardHero({
       { key: 'xlm' as const, code: 'XLM', value: balances.xlm },
       { key: 'usdc' as const, code: 'USDC', value: balances.usdc },
     ]
-  }, [balances, loyaltyOnly])
+  }, [balances, loyaltyOnly, usdcFirst])
 
   const selected = assets.find((item) => item.key === asset) ?? assets[0]
   const others = assets.filter((item) => item.key !== selected.key)
@@ -115,11 +124,22 @@ export function DashboardHero({
       <div>
         <p className="flex min-w-0 flex-wrap items-baseline gap-x-2">
           <span className="min-w-0 break-all text-4xl font-semibold tracking-tight tabular-nums min-[380px]:text-5xl">
-            {loyaltyOnly ? formatRojos(selected.value) : formatAmount(selected.value)}
+            {usdcFirst && crcPerUsd
+              ? formatCrc(Math.round(Number(selected.value) * crcPerUsd))
+              : usdcFirst
+                ? formatAmount(selected.value)
+                : loyaltyOnly
+                  ? formatRojos(selected.value)
+                  : formatAmount(selected.value)}
           </span>
-          <span className="text-lg font-medium text-white/55">{selected.code}</span>
+          <span className="text-lg font-medium text-white/55">
+            {usdcFirst && crcPerUsd ? 'en saldo' : selected.code}
+          </span>
         </p>
-        {loyaltyOnly ? (
+        {usdcFirst ? (
+          <p className="mt-1 text-sm text-app-muted">{formatAmount(selected.value)} USDC</p>
+        ) : null}
+        {loyaltyOnly || usdcFirst ? (
           <p className="mt-2 text-xs text-app-muted">Sin comisión de red. PartyPay la cubre.</p>
         ) : (
           <>

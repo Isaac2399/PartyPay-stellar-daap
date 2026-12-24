@@ -20,7 +20,7 @@ export default function MapPage() {
             ? 'Publica tu local y las promos de ROJOS para que los clientes las vean en el mapa.'
             : user.role === 'admin'
               ? 'Vista de todos los locales publicados.'
-              : 'Locales de empresas en Stellar Pay. Filtra por tipo o por promo y toca un pin para ver detalles.'}
+              : 'Locales de empresas en PartyPay. Filtra por tipo o por promo y toca un pin para ver detalles.'}
         </p>
       </div>
 

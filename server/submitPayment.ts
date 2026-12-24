@@ -255,7 +255,7 @@ export async function submitCustodialPayment(input: {
     const merchant = await findUserByPublicKey(input.destination)
     if (!merchant || merchant.role !== 'merchant') {
       throw new AuthError(
-        'El regalo de puntos solo aplica si el destino es una empresa de Stellar Pay.',
+        'El regalo de puntos solo aplica si el destino es una empresa de PartyPay.',
         400,
       )
     }

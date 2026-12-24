@@ -66,6 +66,10 @@ export type EventOrder = {
   createdAt: string
   readyAt?: string
   completedAt?: string
+  /** event = barra de una noche. store = comercio abierto todo el año. */
+  channel?: 'event' | 'store'
+  /** El cliente pagó en una tienda con saldo que le quedó de un evento. */
+  leftoverSpend?: boolean
 }
 
 export type EventSettings = {
@@ -80,6 +84,51 @@ export type EventSettings = {
   feeAccount: string
   /** Transacción en la que esta comisión quedó escrita en el contrato. */
   chainHash?: string
+  /** Colones por dólar, leídos una vez y fijos para este evento. */
+  crcPerUsd?: number
+  rateSource?: 'reflector' | 'bccr'
+  rateSourceId?: string
+  rateRecordedAt?: string
+  rateFeedTimestamp?: string
+  rateFallbackUsed?: boolean
+  rateFallbackReason?: string
+  /** store queda abierto fuera de las noches de evento. */
+  mode?: 'event' | 'store'
+}
+
+export type EventPayout = {
+  id: string
+  kind: 'merchant_closeout' | 'store_closeout' | 'customer_refund'
+  merchantId?: string
+  closeoutId?: string
+  refundId?: string
+  asset: string
+  usdcAmount: string
+  crcAmount: number
+  crcPaid?: number
+  fxVarianceCrc?: number
+  stellarHash?: string
+  status: 'pending_fiat' | 'paid'
+  createdAt: string
+  paidAt?: string
+  note?: string
+}
+
+export type EventCloseout = {
+  id: string
+  merchantId: string
+  createdAt: string
+  orderCount: number
+  asset: string
+  gross: string
+  fee: string
+  net: string
+  crcNet?: number
+  crcPerUsd?: number
+  channel?: 'event' | 'store'
+  checkoutHashes: string[]
+  settleHash?: string
+  note: string
 }
 
 export type EventFeeReceipt = {
@@ -111,6 +160,8 @@ export type EventStoreData = {
   orders: EventOrder[]
   counters: Record<string, number>
   settings: Record<string, EventSettings>
+  closeouts?: EventCloseout[]
+  payouts?: EventPayout[]
 }
 
 export type EventBoardOrder = {
@@ -126,4 +177,8 @@ export type EventVenue = {
   title: string
   pickupLabel: string
   productCount: number
+  crcPerUsd?: number
+  rateSource?: 'reflector' | 'bccr'
+  rateRecordedAt?: string
+  mode?: 'event' | 'store'
 }

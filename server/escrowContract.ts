@@ -58,6 +58,18 @@ type EscrowClient = {
     args: Record<string, unknown>,
     opts?: { timeoutInSeconds?: number },
   ) => Promise<AssembledTransaction<unknown>>
+  checkout_hold: (
+    args: Record<string, unknown>,
+    opts?: { timeoutInSeconds?: number },
+  ) => Promise<AssembledTransaction<unknown>>
+  settle_merchant: (
+    args: Record<string, unknown>,
+    opts?: { timeoutInSeconds?: number },
+  ) => Promise<AssembledTransaction<unknown>>
+  refund_unspent: (
+    args: Record<string, unknown>,
+    opts?: { timeoutInSeconds?: number },
+  ) => Promise<AssembledTransaction<unknown>>
   revise_sale: (
     args: Record<string, unknown>,
     opts?: { timeoutInSeconds?: number },
@@ -209,23 +221,24 @@ export async function checkoutSale(input: {
   customerSecret: string
   merchant: string
   asset: string
+  holdSettlement?: boolean
   lines: Array<{ productId: string; qty: number }>
 }): Promise<{ hash: string; gross: bigint; saleId: bigint | null }> {
   await ensureTokenContract(input.asset)
   const customer = Keypair.fromSecret(input.customerSecret)
   const client = await adminClient()
-  const tx = await client.checkout(
-    {
-      customer: customer.publicKey(),
-      merchant: input.merchant,
-      token: tokenContractId(input.asset),
-      lines: input.lines.map((line) => ({
-        product_id: line.productId,
-        qty: toU32(line.qty),
-      })),
-    },
-    { timeoutInSeconds: 120 },
-  )
+  const args = {
+    customer: customer.publicKey(),
+    merchant: input.merchant,
+    token: tokenContractId(input.asset),
+    lines: input.lines.map((line) => ({
+      product_id: line.productId,
+      qty: toU32(line.qty),
+    })),
+  }
+  const tx = input.holdSettlement
+    ? await client.checkout_hold(args, { timeoutInSeconds: 120 })
+    : await client.checkout(args, { timeoutInSeconds: 120 })
   const needed = tx.needsNonInvokerSigningBy()
   if (needed.includes(customer.publicKey())) {
     await tx.signAuthEntries({
@@ -251,6 +264,64 @@ export async function checkoutSale(input: {
       throw error
     }
     throw new AuthError(contractError(error), 400)
+  }
+}
+
+export async function settleMerchantClaim(input: {
+  merchant: string
+  asset: string
+}): Promise<string> {
+  await ensureTokenContract(input.asset)
+  return send((client) =>
+    client.settle_merchant(
+      {
+        merchant: input.merchant,
+        token: tokenContractId(input.asset),
+      },
+      { timeoutInSeconds: 90 },
+    ),
+  )
+}
+
+export async function refundUnspentThroughEscrow(input: {
+  customerSecret: string
+  asset: string
+  amount: string
+  treasury: string
+}): Promise<string> {
+  await ensureTokenContract(input.asset)
+  const customer = Keypair.fromSecret(input.customerSecret)
+  const client = await adminClient()
+  const tx = await client.refund_unspent(
+    {
+      customer: customer.publicKey(),
+      token: tokenContractId(input.asset),
+      amount: decimalToStroops(input.amount),
+      treasury: input.treasury,
+    },
+    { timeoutInSeconds: 90 },
+  )
+  if (tx.needsNonInvokerSigningBy().includes(customer.publicKey())) {
+    await tx.signAuthEntries({
+      address: customer.publicKey(),
+      signAuthEntry: new KeypairSigner(customer, networkPassphrase()),
+    })
+  }
+  try {
+    const sent = await tx.signAndSend()
+    const hash = sent.sendTransactionResponse?.hash
+    if (!hash) {
+      throw new AuthError('La red no devolvió la transacción del reembolso', 502)
+    }
+    return hash
+  } catch (error) {
+    if (error instanceof AuthError) {
+      throw error
+    }
+    throw new AuthError(
+      'El contrato de testnet todavía no tiene el reembolso de saldo. Hay que publicar el WASM nuevo antes de devolver USDC por el escrow.',
+      409,
+    )
   }
 }
 

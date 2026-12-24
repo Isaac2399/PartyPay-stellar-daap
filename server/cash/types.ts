@@ -20,6 +20,7 @@ export type CashRefund = {
   email: string
   publicKey: string
   rojos: string
+  asset?: string
   crcAmount: number
   /** Teléfono SINPE Móvil de 8 dígitos que recibe el dinero. */
   phone?: string

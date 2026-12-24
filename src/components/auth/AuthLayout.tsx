@@ -19,7 +19,7 @@ export function AuthLayout({
         style={{ paddingTop: 'max(1.25rem, env(safe-area-inset-top))' }}
       >
         <header className="mb-6 space-y-2">
-          <p className="text-sm font-medium text-app-accent">Stellar Pay</p>
+          <p className="text-sm font-medium text-app-accent">PartyPay</p>
           <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
           <p className="text-sm text-app-muted">{description}</p>
         </header>

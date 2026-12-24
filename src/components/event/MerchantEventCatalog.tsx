@@ -11,6 +11,7 @@ import {
   fetchAdminEventDetail,
   fetchEventSettings,
   fetchMerchantProducts,
+  freezeEventRate,
   saveAdminEvent,
   saveEventSettings,
   updateAdminEventProduct,
@@ -47,7 +48,7 @@ function emptyDraft(pickupLabel: string): ProductDraft {
     name: '',
     price: '',
     stock: '10',
-    asset: stellarConfig.loyalty.code,
+    asset: 'USDC',
     pickupLabel,
     image: '',
     promoLabel: '',
@@ -103,6 +104,7 @@ export function MerchantEventCatalog({
   const [active, setActive] = useState(true)
   const [feePercent, setFeePercent] = useState('0')
   const [feeAccount, setFeeAccount] = useState('')
+  const [mode, setMode] = useState<'event' | 'store'>('event')
   const [createDraft, setCreateDraft] = useState(() => emptyDraft('Barra'))
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editDraft, setEditDraft] = useState<ProductDraft | null>(null)
@@ -119,6 +121,7 @@ export function MerchantEventCatalog({
       setActive(detail.settings.active !== false)
       setFeePercent(feePercentFromBps(detail.settings.feeBps))
       setFeeAccount(detail.settings.feeAccount ?? '')
+      setMode(detail.settings.mode === 'store' ? 'store' : 'event')
       setProducts(detail.products)
       return
     }
@@ -132,6 +135,7 @@ export function MerchantEventCatalog({
     setActive(settingsResult.settings.active !== false)
     setFeePercent(feePercentFromBps(settingsResult.settings.feeBps))
     setFeeAccount(settingsResult.settings.feeAccount ?? '')
+    setMode(settingsResult.settings.mode === 'store' ? 'store' : 'event')
     setProducts(productsResult.products)
   }
 
@@ -179,6 +183,7 @@ export function MerchantEventCatalog({
             active,
             feePercent,
             feeAccount,
+            mode,
           })
         : await saveEventSettings({
             title,
@@ -186,6 +191,7 @@ export function MerchantEventCatalog({
             active,
             feePercent,
             feeAccount,
+            mode,
           })
       setSettings(result.settings)
       setActive(result.settings.active !== false)
@@ -327,6 +333,20 @@ export function MerchantEventCatalog({
               placeholder="Barra A"
             />
           </label>
+          <label className="grid gap-1 text-sm">
+            Modo
+            <select
+              className={fieldClass}
+              value={mode}
+              onChange={(e) => setMode(e.target.value === 'store' ? 'store' : 'event')}
+            >
+              <option value="event">Evento de una noche</option>
+              <option value="store">Tienda abierta</option>
+            </select>
+            <span className="text-xs text-app-muted">
+              La tienda queda abierta fuera del evento y puede cobrar saldo sobrante.
+            </span>
+          </label>
           <label className="flex items-center justify-between gap-3 rounded-2xl bg-app-chip px-3 py-3 text-sm">
             <span>
               Visible para clientes
@@ -341,6 +361,36 @@ export function MerchantEventCatalog({
               onChange={(e) => setActive(e.target.checked)}
             />
           </label>
+          <div className="rounded-2xl bg-app-chip px-3 py-3 text-sm">
+            <p className="font-medium">Tasa del evento</p>
+            <p className="mt-1 text-xs text-app-muted">
+              {settings?.crcPerUsd
+                ? `₡${settings.crcPerUsd.toLocaleString('es-CR')} por dólar · ${
+                    settings.rateSource === 'bccr' ? 'BCCR' : 'Reflector'
+                  }${settings.rateFallbackUsed ? ' (respaldo)' : ''}`
+                : 'Todavía no está congelada. La carta muestra colones cuando la congelas.'}
+            </p>
+            {!asAdmin ? (
+              <button
+                type="button"
+                className="mt-2 w-full rounded-xl bg-app-accent py-2 text-xs font-medium disabled:opacity-60"
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true)
+                  setError(null)
+                  void freezeEventRate()
+                    .then((result) => {
+                      setSettings(result.settings)
+                      setMessage('Tasa congelada para este evento')
+                    })
+                    .catch((err) => setError(readableError(err)))
+                    .finally(() => setBusy(false))
+                }}
+              >
+                Congelar tasa
+              </button>
+            ) : null}
+          </div>
           <label className="grid gap-1 text-sm">
             Comisión por compra (%)
             <input
@@ -606,8 +656,8 @@ function ProductFields({
           value={draft.asset}
           onChange={(e) => patch({ asset: e.target.value })}
         >
-          <option value={stellarConfig.loyalty.code}>{stellarConfig.loyalty.code}</option>
           <option value="USDC">USDC</option>
+          <option value={stellarConfig.loyalty.code}>{stellarConfig.loyalty.code}</option>
           <option value="XLM">XLM</option>
         </select>
       </label>

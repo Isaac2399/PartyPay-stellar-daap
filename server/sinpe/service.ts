@@ -31,6 +31,7 @@ import {
   bankAmountReplaces,
   claimCreditDecision,
 } from './creditRules.js'
+import { duplicateCreditBlocked } from './duplicateGuard.js'
 import { publicErrorMessage } from '../safeText.js'
 import { extractPhoneFromSms, parseSinpeSms } from './parseSms.js'
 import {
@@ -160,8 +161,10 @@ export async function processSinpeSmsWebhook(
     if (earlyRef) {
       const existingBlocked = await findByReference(earlyRef)
       if (
-        existingBlocked.transaction?.status === 'COMPLETED' ||
-        isResolved(existingBlocked.deposit)
+        duplicateCreditBlocked({
+          transactionCompleted: existingBlocked.transaction?.status === 'COMPLETED',
+          depositResolved: isResolved(existingBlocked.deposit),
+        })
       ) {
         return {
           status: 'duplicate_ignored' as const,
@@ -232,7 +235,10 @@ export async function processSinpeSmsWebhook(
   const existing = await findByReference(parsed.referenceId)
   const storedCrc = existing.transaction?.crcAmount || existing.deposit?.crcAmount || 0
   if (
-    (existing.transaction?.status === 'COMPLETED' || isResolved(existing.deposit)) &&
+    duplicateCreditBlocked({
+      transactionCompleted: existing.transaction?.status === 'COMPLETED',
+      depositResolved: isResolved(existing.deposit),
+    }) &&
     bankAmountReplaces(storedCrc, parsed.crcAmount)
   ) {
     const topped = await topUpUnderpaidSinpe({
@@ -244,7 +250,12 @@ export async function processSinpeSmsWebhook(
       return topped
     }
   }
-  if (existing.transaction?.status === 'COMPLETED' || isResolved(existing.deposit)) {
+  if (
+    duplicateCreditBlocked({
+      transactionCompleted: existing.transaction?.status === 'COMPLETED',
+      depositResolved: isResolved(existing.deposit),
+    })
+  ) {
     return {
       status: 'duplicate_ignored' as const,
       reason: existing.deposit?.resolvedByAdminId
@@ -397,7 +408,12 @@ export async function assignUnassignedDeposit(input: {
   }
   const referenceId = input.referenceId.trim()
   const { deposit, transaction } = await findByReference(referenceId)
-  if (transaction?.status === 'COMPLETED' || isResolved(deposit)) {
+  if (
+    duplicateCreditBlocked({
+      transactionCompleted: transaction?.status === 'COMPLETED',
+      depositResolved: isResolved(deposit),
+    })
+  ) {
     throw new AuthError(
       'Este comprobante ya fue acreditado. Con este número de referencia queda confirmado que ya se dio (no se vuelve a entregar automático).',
       409,
@@ -457,7 +473,12 @@ export async function assignUnassignedDeposit(input: {
 export async function assertReferenceAvailableForManualGrant(referenceId: string) {
   requireReference(referenceId)
   const { deposit, transaction } = await findByReference(referenceId.trim())
-  if (transaction?.status === 'COMPLETED' || isResolved(deposit)) {
+  if (
+    duplicateCreditBlocked({
+      transactionCompleted: transaction?.status === 'COMPLETED',
+      depositResolved: isResolved(deposit),
+    })
+  ) {
     throw new AuthError(
       'Este número de referencia ya está marcado como otorgado. No se puede registrar de nuevo.',
       409,
@@ -481,7 +502,12 @@ export async function markReferenceGrantedByAdmin(input: {
   }
   const referenceId = input.referenceId.trim()
   const { deposit, transaction } = await findByReference(referenceId)
-  if (transaction?.status === 'COMPLETED' || isResolved(deposit)) {
+  if (
+    duplicateCreditBlocked({
+      transactionCompleted: transaction?.status === 'COMPLETED',
+      depositResolved: isResolved(deposit),
+    })
+  ) {
     throw new AuthError(
       'Este número de referencia ya está marcado como otorgado. No se puede registrar de nuevo.',
       409,
@@ -630,6 +656,20 @@ export async function retryMySinpeCredits(userId: string) {
         })
         continue
       }
+      const fresh = await findByReference(deposit.referenceId)
+      if (
+        duplicateCreditBlocked({
+          transactionCompleted: fresh.transaction?.status === 'COMPLETED',
+          depositResolved: isResolved(fresh.deposit),
+        })
+      ) {
+        results.push({
+          referenceId: deposit.referenceId,
+          ok: false,
+          error: 'Ese comprobante ya fue acreditado. No se vuelve a pagar.',
+        })
+        continue
+      }
       const user = await requireAssignableUser(userId)
       const ready = {
         ...withParsedAmounts(deposit),
@@ -692,7 +732,12 @@ export async function claimSinpeDeposit(input: {
   requireReference(input.referenceId)
   const referenceId = input.referenceId.trim()
   const { deposit, transaction } = await findByReference(referenceId)
-  if (transaction?.status === 'COMPLETED' || isResolved(deposit)) {
+  if (
+    duplicateCreditBlocked({
+      transactionCompleted: transaction?.status === 'COMPLETED',
+      depositResolved: isResolved(deposit),
+    })
+  ) {
     const sameAccount =
       transaction?.userId === input.user.id ||
       deposit?.assignedUserId === input.user.id ||
@@ -880,7 +925,10 @@ export async function lookupSinpeClaim(referenceId: string) {
     transaction: found.transaction,
     manualGrant: manual,
     alreadyFulfilled:
-      found.transaction?.status === 'COMPLETED' || isResolved(found.deposit),
+      duplicateCreditBlocked({
+        transactionCompleted: found.transaction?.status === 'COMPLETED',
+        depositResolved: isResolved(found.deposit),
+      }),
     suggestedUser: suggestion?.user,
     matchedCode: suggestion?.matchedCode,
     suggestionReason: suggestion?.reason,
