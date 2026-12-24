@@ -34,7 +34,7 @@ export function BottomNav() {
             to={item.to}
             end={item.end}
             className={({ isActive }) =>
-              `flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-2xl px-1 py-2 text-[10px] font-medium transition-colors sm:text-xs ${
+              `flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-2xl px-1 py-2 text-[10px] font-medium transition-colors min-[430px]:gap-1 min-[430px]:py-2.5 min-[430px]:text-xs sm:text-xs ${
                 isActive
                   ? 'bg-white/10 text-app-accent'
                   : 'text-white/70 hover:text-white'
@@ -44,7 +44,7 @@ export function BottomNav() {
             {({ isActive }) => (
               <>
                 <item.icon
-                  className={`h-5 w-5 ${isActive ? 'text-app-accent' : ''}`}
+                  className={`h-5 w-5 min-[430px]:h-6 min-[430px]:w-6 ${isActive ? 'text-app-accent' : ''}`}
                   strokeWidth={isActive ? 2.4 : 1.8}
                 />
                 {item.label}

@@ -25,6 +25,36 @@ export async function fetchStaffSendSource(): Promise<StaffSendSource> {
   return body
 }
 
+export async function topUpAccount(input: {
+  email: string
+  destination: string
+  amount: string
+  asset: string
+  memo: string
+  referenceId?: string
+}): Promise<StaffSendResult & { destination?: string; email?: string }> {
+  const response = await fetch('/api/admin/top-up', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: input.email.trim() || undefined,
+      destination: input.destination.trim() || undefined,
+      amount: input.amount,
+      asset: input.asset,
+      memo: input.memo,
+      reference_id: input.referenceId || undefined,
+    }),
+  })
+  const body = await readJson<StaffSendResult & { destination?: string; email?: string }>(
+    response,
+  )
+  if (!response.ok) {
+    throw new AuthApiError(body.error ?? 'No se pudo recargar la cuenta', response.status)
+  }
+  return body
+}
+
 export async function sendStaffTransfer(input: {
   destination: string
   amount: string

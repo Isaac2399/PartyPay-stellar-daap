@@ -11,9 +11,11 @@ const POLL_MS = 12_000
 export function useAccountBalances(publicKey: string) {
   const [balances, setBalances] = useState<AccountBalances>(EMPTY_BALANCES)
   const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(Boolean(publicKey))
 
   const loadBalances = useCallback(async () => {
     if (!publicKey) {
+      setLoading(false)
       return
     }
     try {
@@ -39,10 +41,13 @@ export function useAccountBalances(publicKey: string) {
       setError(
         err instanceof Error ? err.message : 'No se pudieron leer los saldos',
       )
+    } finally {
+      setLoading(false)
     }
   }, [publicKey])
 
   useEffect(() => {
+    setLoading(Boolean(publicKey))
     void loadBalances()
     const id = window.setInterval(() => {
       void loadBalances()
@@ -50,7 +55,7 @@ export function useAccountBalances(publicKey: string) {
     return () => window.clearInterval(id)
   }, [loadBalances])
 
-  return { balances, error, reload: loadBalances }
+  return { balances, error, loading, reload: loadBalances }
 }
 
 export function formatAmount(value: string): string {

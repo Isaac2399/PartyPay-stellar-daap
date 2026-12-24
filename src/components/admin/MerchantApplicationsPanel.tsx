@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { LoadingHint } from '@/components/feedback/LoadingHint'
 import { ErrorModal } from '@/components/feedback/ErrorModal'
 import { readableError } from '@/lib/auth/readableError'
 import { categoryLabel } from '@/lib/places/categories'
@@ -81,7 +82,7 @@ export function MerchantApplicationsPanel({
         solicitud.
       </p>
       {rows === null && !error ? (
-        <p className="text-sm text-app-muted">Cargando solicitudes…</p>
+        <LoadingHint label="Cargando solicitudes…" />
       ) : null}
       {error ? <ErrorModal message={error} onClose={() => setError(null)} /> : null}
 

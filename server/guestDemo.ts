@@ -37,9 +37,9 @@ const ROJOS_CREDIT = '250'
 const USDC_FLOOR = 5
 const USDC_CREDIT = '25'
 
-/** Encendida en el hackathon. GUEST_DEMO=0 la apaga. */
+/** Apagada para el piloto. GUEST_DEMO=1 la vuelve a encender. */
 function guestDemoEnabled(): boolean {
-  return flagEnabled('GUEST_DEMO', true)
+  return flagEnabled('GUEST_DEMO', false)
 }
 
 /** Saldo de prueba para poder pedir. GUEST_DEMO_ROJOS=0 lo apaga. */
@@ -166,15 +166,41 @@ async function demoMerchant(): Promise<{ user: StoredUser; title: string } | nul
   return pickDemoMerchant(store, events)
 }
 
-/** Barra del jurado. GUEST_DEMO_MERCHANT_EMAIL la puede cambiar. */
-const DEFAULT_DEMO_MERCHANT_EMAIL = 'cordillera@test.com'
+/** Barra que cobra. GUEST_DEMO_MERCHANT_EMAIL la puede cambiar. */
+const DEFAULT_DEMO_MERCHANT_EMAIL = 'ballenavibes@test.com'
+const LOCAL_TEST_EMAIL_SUFFIX = '@stellarpay.local'
+
+/**
+ * Abre el evento de prueba aunque siga apagado en el almacén.
+ * En local queda abierto. En Vercel queda cerrado, salvo LOCAL_TEST_EVENTS=1.
+ * LOCAL_TEST_EVENTS=0 lo apaga también en local.
+ */
+export function localTestEventsEnabled(): boolean {
+  const flag = (process.env.LOCAL_TEST_EVENTS ?? '').trim()
+  if (flag === '0') {
+    return false
+  }
+  if (flag === '1') {
+    return true
+  }
+  return !process.env.VERCEL
+}
+
+export function isLocalTestMerchantEmail(email: string | undefined): boolean {
+  return (email ?? '').trim().toLowerCase().endsWith(LOCAL_TEST_EMAIL_SUFFIX)
+}
+
+/** Visible en local. En Vercel el evento queda apagado. */
+export function localTestEventVisible(email: string | undefined): boolean {
+  return localTestEventsEnabled() && isLocalTestMerchantEmail(email)
+}
 
 export function demoMerchantEmail(): string {
   const fromEnv = (process.env.GUEST_DEMO_MERCHANT_EMAIL ?? '').trim().toLowerCase()
   return fromEnv || DEFAULT_DEMO_MERCHANT_EMAIL
 }
 
-/** Empresa fija de la demo, si ya tiene productos publicados. */
+/** Empresa fija de los cobros, si su evento está activo y tiene productos. */
 export function pinnedDemoMerchant(
   store: UserStore,
   events: EventStoreData,
@@ -187,13 +213,16 @@ export function pinnedDemoMerchant(
   if (!user) {
     return null
   }
+  const settings = events.settings[user.id]
+  if (settings?.active === false) {
+    return null
+  }
   const hasProduct = events.products.some(
     (product) => product.merchantId === user.id && product.active,
   )
   if (!hasProduct) {
     return null
   }
-  const settings = events.settings[user.id]
   return { user, title: settings?.title || 'Barra' }
 }
 

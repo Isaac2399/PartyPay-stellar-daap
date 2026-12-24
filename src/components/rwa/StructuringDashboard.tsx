@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { LoadingHint } from '@/components/feedback/LoadingHint'
 import { ErrorModal } from '@/components/feedback/ErrorModal'
 import { fieldClass } from '@/components/auth/AuthLayout'
 import { useRwa } from '@/lib/rwa/RwaContext'
@@ -85,7 +86,7 @@ export function StructuringDashboard() {
         ))}
       </div>
 
-      {loading ? <p className="text-sm text-app-muted">Cargando expedientes…</p> : null}
+      {loading ? <LoadingHint label="Cargando expedientes…" /> : null}
       {error ? <ErrorModal message={error} /> : null}
 
       <div className="grid gap-4 lg:grid-cols-2 lg:items-start">

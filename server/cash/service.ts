@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { Horizon } from '@stellar/stellar-sdk'
 import {
   ensureUserLoyaltyTrustline,
+  ensureUserUsdcTrustline,
   findUserById,
   secretKeyForUser,
   superAdminPublicKey,
@@ -190,12 +191,7 @@ async function refundUsdcBalance(
       409,
     )
   }
-  const hash = await refundUnspentThroughEscrow({
-    customerSecret: await secretKeyForUser(user.id),
-    asset: 'USDC',
-    amount: available,
-    treasury: superAdminPublicKey(),
-  })
+  const hash = await returnUsdcToTreasury(user.id, available)
   const crcAmount = crcFromUsdc(available, rate.crcPerUsd)
   const refund = await insertCashRefund({
     id: randomUUID(),
@@ -223,6 +219,38 @@ async function refundUsdcBalance(
     refund,
     message: `Reembolso listo. Te enviamos ₡${colones} por SINPE Móvil al ${phoneDisplay}.`,
   }
+}
+
+async function returnUsdcToTreasury(userId: string, amount: string): Promise<string> {
+  try {
+    return await refundUnspentThroughEscrow({
+      customerSecret: await secretKeyForUser(userId),
+      asset: 'USDC',
+      amount,
+      treasury: superAdminPublicKey(),
+    })
+  } catch (error) {
+    if (!escrowRefundUnavailable(error)) {
+      throw error
+    }
+  }
+  await ensureUserUsdcTrustline(userId)
+  const paid = await submitCustodialPayment({
+    userId,
+    destination: superAdminPublicKey(),
+    amount,
+    asset: 'USDC',
+    memo: 'REEMBOLSO',
+  })
+  return paid.hash
+}
+
+function escrowRefundUnavailable(error: unknown): boolean {
+  if (error instanceof AuthError && error.status === 409) {
+    return true
+  }
+  const text = error instanceof Error ? error.message : String(error)
+  return /refund_unspent|MissingValue|unexpected|not found|unknown function/i.test(text)
 }
 
 export async function settleCashRefund(input: {

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { LoadingHint } from '@/components/feedback/LoadingHint'
 import { Link } from 'react-router-dom'
 import { Networks } from '@stellar/stellar-sdk'
 import { stellarConfig } from '@/lib/stellar/config'
@@ -104,7 +105,7 @@ export default function TractionPage() {
       <section className="space-y-3 rounded-[24px] bg-app-card p-4">
         <h2 className="text-base font-semibold">Pedidos</h2>
         {!snapshot ? (
-          <p className="text-sm text-app-muted">Cargando…</p>
+          <LoadingHint label="Cargando pedidos…" />
         ) : snapshot.payments.length === 0 ? (
           <p className="text-sm leading-relaxed text-app-muted">
             Todavía no hay pedidos con transacción en este servidor. Aparecen solos cuando
@@ -171,10 +172,13 @@ export default function TractionPage() {
 
       <section className="space-y-3 rounded-[24px] bg-app-card p-4">
         <h2 className="text-base font-semibold">Lista de espera</h2>
-        <p className="text-sm text-app-muted">
-          {snapshot ? `${snapshot.waitlistCount} personas dejaron contacto.` : 'Cargando…'} Los
-          contactos no se publican.
-        </p>
+        {!snapshot ? (
+          <LoadingHint label="Cargando la lista…" />
+        ) : (
+          <p className="text-sm text-app-muted">
+            {snapshot.waitlistCount} personas dejaron contacto. Los contactos no se publican.
+          </p>
+        )}
         {joined != null ? (
           <p className="text-sm">Quedaste en la lista. Van {joined}.</p>
         ) : (
@@ -219,7 +223,7 @@ export default function TractionPage() {
       </section>
 
       <p className="text-center text-sm">
-        <Link to="/login" className="font-medium text-app-accent">
+        <Link to="/iniciar" className="font-medium text-app-accent">
           Volver
         </Link>
       </p>

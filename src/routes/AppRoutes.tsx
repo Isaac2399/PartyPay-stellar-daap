@@ -4,7 +4,6 @@ import { AppShell } from '@/layouts/AppShell'
 import HomePage from '@/pages/HomePage'
 import ForgotPasswordPage from '@/pages/ForgotPasswordPage'
 import LoginPage from '@/pages/LoginPage'
-import SignInPage from '@/pages/SignInPage'
 import ResetPasswordPage from '@/pages/ResetPasswordPage'
 import MapPage from '@/pages/MapPage'
 import ProfilePage from '@/pages/ProfilePage'
@@ -33,8 +32,8 @@ export function AppRoutes() {
       <Route path="/traccion" element={<TractionPage />} />
 
       <Route element={<GuestRoute />}>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/iniciar" element={<SignInPage />} />
+        <Route path="/login" element={<Navigate to="/iniciar" replace />} />
+        <Route path="/iniciar" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
       </Route>
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -64,7 +63,7 @@ export function AppRoutes() {
 
       <Route
         path="*"
-        element={<Navigate to={user ? '/' : '/login'} replace />}
+        element={<Navigate to={user ? '/' : '/iniciar'} replace />}
       />
     </Routes>
   )

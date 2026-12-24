@@ -1,12 +1,14 @@
+import { LoadingHint } from '@/components/feedback/LoadingHint'
 import { formatAmount } from '@/lib/stellar/useAccountBalances'
 import { stellarConfig } from '@/lib/stellar/config'
 import type { AccountBalances } from '@/lib/stellar/getBalances'
 
 type AccountStripProps = {
   balances: AccountBalances
+  loading?: boolean
 }
 
-export function AccountStrip({ balances }: AccountStripProps) {
+export function AccountStrip({ balances, loading = false }: AccountStripProps) {
   const loyaltyCode = stellarConfig.loyalty.code
   const hasLoyaltyLine = balances.raw.some(
     (entry) => entry.assetCode?.toUpperCase() === loyaltyCode.toUpperCase(),
@@ -33,7 +35,8 @@ export function AccountStrip({ balances }: AccountStripProps) {
   return (
     <section className="space-y-3">
       <h2 className="text-[17px] font-semibold">Activos</h2>
-      <div className="flex gap-3 overflow-x-auto pb-1 sm:grid sm:grid-cols-3 sm:overflow-visible">
+      {loading ? <LoadingHint label="Cargando saldos…" /> : null}
+      <div className={`flex gap-3 overflow-x-auto pb-1 sm:grid sm:grid-cols-3 sm:overflow-visible ${loading ? 'hidden' : ''}`}>
         {cards.map((card) => (
           <div
             key={card.label}

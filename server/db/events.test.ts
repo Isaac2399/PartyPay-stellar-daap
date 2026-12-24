@@ -54,6 +54,48 @@ test('un candado lee el pedido que el anterior acaba de guardar', async () => {
   )
 })
 
+test('un cierre y su pago en colones quedan en Postgres', async () => {
+  const db = await openDb()
+  await db.transaction(async (tx) => {
+    const locked = await lockEventStoreRow(asSql(tx))
+    locked.closeouts = [
+      {
+        id: 'close-1',
+        merchantId: 'bar-1',
+        asset: 'USDC',
+        orderCount: 2,
+        gross: '10',
+        fee: '0.5',
+        net: '9.5',
+        crcNet: 4234,
+        crcPerUsd: 445.67,
+        channel: 'event',
+        checkoutHashes: ['abc'],
+        createdAt: '2026-12-24T18:00:00.000Z',
+        note: 'Cierre de prueba',
+      },
+    ]
+    locked.payouts = [
+      {
+        id: 'pay-1',
+        kind: 'merchant_closeout',
+        merchantId: 'bar-1',
+        closeoutId: 'close-1',
+        asset: 'USDC',
+        usdcAmount: '9.5',
+        crcAmount: 4234,
+        status: 'pending_fiat',
+        createdAt: '2026-12-24T18:00:00.000Z',
+        note: 'Pago en colones pendiente.',
+      },
+    ]
+    await saveEventStoreRow(asSql(tx), locked)
+  })
+  const loaded = await loadEventStoreRow(asSql(db))
+  assert.equal(loaded.closeouts?.[0]?.id, 'close-1')
+  assert.equal(loaded.payouts?.[0]?.crcAmount, 4234)
+})
+
 async function openDb(): Promise<PGlite> {
   const db = new PGlite()
   await db.exec(SCHEMA_SQL)

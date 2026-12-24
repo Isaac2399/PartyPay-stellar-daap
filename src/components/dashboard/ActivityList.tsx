@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ErrorModal } from '@/components/feedback/ErrorModal'
+import { LoadingHint } from '@/components/feedback/LoadingHint'
 import { ArrowDownLeft, ArrowUpRight, Inbox, Receipt } from 'lucide-react'
 import { readableError } from '@/lib/auth/readableError'
 import { fetchMyEventOrders } from '@/lib/events/api'
 import { fetchMySinpe, retryMySinpe, type UnassignedDeposit } from '@/lib/sinpe/api'
 import { formatAmount } from '@/lib/stellar/useAccountBalances'
+import { formatCrc, formatUsdc, usdcEventEnabled, usdcToCrc } from '@/lib/fx/eventRate'
 import type { AccountActivity } from '@/lib/stellar/getPayments'
 import type { EventOrder } from '@/types/event'
 import { shortenPublicKey } from '@/lib/userDisplay'
@@ -159,9 +161,7 @@ export function ActivityList({
       ) : null}
       <div className="w-full max-w-full overflow-hidden rounded-[24px] bg-app-card">
         {loading && merged.length === 0 ? (
-          <p className="px-4 py-8 text-center text-sm text-app-muted">
-            Cargando actividad…
-          </p>
+          <LoadingHint className="justify-center px-4 py-8" label="Cargando actividad…" />
         ) : null}
 
         {error && merged.length === 0 ? (
@@ -493,12 +493,26 @@ function ActivityRow({ item, plain }: { item: AccountActivity; plain?: boolean }
         ) : null}
       </div>
       <p
-        className={`max-w-[46%] shrink-0 truncate text-right text-sm font-medium tabular-nums ${
-          outgoing ? 'text-white/80' : 'text-app-accent'
-        }`}
+        className={`max-w-[46%] shrink-0 text-right text-sm font-medium tabular-nums ${
+          usdcEventEnabled() && item.asset.toUpperCase() === 'USDC' ? '' : 'truncate'
+        } ${outgoing ? 'text-white/80' : 'text-app-accent'}`}
       >
-        {outgoing ? '−' : '+'}
-        {formatAmount(item.amount)} {plain ? 'saldo' : item.asset}
+        {usdcEventEnabled() && item.asset.toUpperCase() === 'USDC' ? (
+          <span className="block text-right">
+            <span className="block">
+              {outgoing ? '−' : '+'}
+              {formatCrc(Number(item.amount) > 0 ? usdcToCrc(item.amount) : 0)}
+            </span>
+            <span className="block text-xs font-normal text-white/55">
+              {formatUsdc(item.amount)} USDC
+            </span>
+          </span>
+        ) : (
+          <>
+            {outgoing ? '−' : '+'}
+            {formatAmount(item.amount)} {plain ? 'saldo' : item.asset}
+          </>
+        )}
       </p>
     </li>
   )

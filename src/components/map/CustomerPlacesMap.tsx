@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ErrorModal } from '@/components/feedback/ErrorModal'
+import { LoadingHint } from '@/components/feedback/LoadingHint'
 import { MapPin, Navigation, Search, SlidersHorizontal } from 'lucide-react'
 import { DarkLeafletMap } from '@/components/map/DarkLeafletMap'
 import { fetchPublicPlaces } from '@/lib/places/api'
@@ -232,6 +233,7 @@ export function CustomerPlacesMap() {
         </div>
       </div>
 
+      {loading && !hasAnyPlaces ? <LoadingHint label="Cargando el mapa…" /> : null}
       {!hasAnyPlaces && !loading ? (
         <p className="rounded-[24px] bg-app-card px-4 py-5 text-center text-sm text-app-muted">
           Todavía no hay negocios publicados. Cuando una empresa fije su

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { LoadingHint } from '@/components/feedback/LoadingHint'
 import { ErrorModal } from '@/components/feedback/ErrorModal'
 import { EventScreenPanel } from '@/components/admin/EventScreenPanel'
 import { MerchantEventCatalog } from '@/components/event/MerchantEventCatalog'
@@ -67,7 +68,7 @@ export function AdminEventsPanel() {
           y activar o desactivar el evento.
         </p>
         {storage ? <p className="text-xs text-app-muted">{storage}</p> : null}
-        {loading ? <p className="text-sm text-app-muted">Cargando eventos…</p> : null}
+        {loading ? <LoadingHint label="Cargando eventos…" /> : null}
         {!loading && events.length === 0 ? (
           <p className="text-sm text-app-muted">Todavía no hay empresas registradas.</p>
         ) : null}

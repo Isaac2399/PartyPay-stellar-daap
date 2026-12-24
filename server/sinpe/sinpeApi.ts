@@ -8,15 +8,15 @@ import {
   getSinpeIntent,
   listPendingDeposits,
   lookupSinpeClaim,
-  processSinpeSmsWebhook,
   retryMySinpeCredits,
   withParsedAmounts,
 } from './service.js'
 import { listSinpeForUser } from './store.js'
 import { handleInboundSinpeEmail, syncRecentSinpeEmails } from './inboundEmail.js'
 import { createHash, timingSafeEqual } from 'node:crypto'
-import { extractSinpeWebhookFields, webhookSecretsFromBody } from './webhookPayload.js'
-import { scrubSecrets } from '../safeText.js'
+import { webhookSecretsFromBody } from './webhookPayload.js'
+import { ensureUsdcEventRate } from '../fx/eventRate.js'
+import { acceptedClaimReceipt } from './claimReceipt.js'
 
 type ApiInput = {
   method: string
@@ -38,24 +38,20 @@ export async function handleSinpeRoutes(
 ): Promise<ApiResult | null> {
   const path = canonicalPath(input.path)
   const method = input.method.toUpperCase()
-
-  if (method === 'GET' && path === '/api/payments/sinpe-sms-webhook') {
-    const fields = extractSinpeWebhookFields(input.body)
-    if (!fields.message.trim()) {
-      return {
-        status: 200,
-        body: {
-          ok: true,
-          method: 'GET',
-          hint: 'Este endpoint está vivo. Para recargar usa POST con JSON sender, message y timestamp.',
-        },
-      }
+  // El celular ya no acredita. Responder antes de abrir Postgres: cada POST
+  // del reenvío SMS estaba gastando la cuota de Neon.
+  if (path === '/api/payments/sinpe-sms-webhook') {
+    return {
+      status: 410,
+      body: {
+        ok: false,
+        status: 'disabled',
+        hint: 'Los depósitos entran solo por correo. Este webhook de SMS ya no acredita.',
+      },
     }
-    return handleSinpeWebhook(input, fields)
   }
-
-  if (method === 'POST' && path === '/api/payments/sinpe-sms-webhook') {
-    return handleSinpeWebhook(input, extractSinpeWebhookFields(input.body))
+  if (path.includes('sinpe') || path.includes('assign-deposit')) {
+    await ensureUsdcEventRate()
   }
 
   if (method === 'POST' && path === '/api/payments/sinpe-email-webhook') {
@@ -109,6 +105,9 @@ export async function handleSinpeRoutes(
     const result = await claimSinpeDeposit({
       referenceId: String(input.body.reference_id ?? input.body.referenceId ?? ''),
       user: session,
+      receiptImage: acceptedClaimReceipt(
+        input.body.receipt_image ?? input.body.receiptImage,
+      ),
     })
     return { status: 200, body: result }
   }
@@ -171,21 +170,6 @@ function canonicalPath(raw: string): string {
   return path.replace(/^\/api\/v1\//, '/api/')
 }
 
-async function handleSinpeWebhook(
-  input: ApiInput,
-  fields: { sender: string; message: string; timestamp: number },
-): Promise<ApiResult> {
-  assertSinpeWebhookAuth(input)
-  const result = await processSinpeSmsWebhook(fields)
-  console.info('[sinpe-webhook]', {
-    sender: fields.sender,
-    preview: scrubSecrets(fields.message.slice(0, 180)),
-    keys: Object.keys(input.body),
-    status: (result as { status?: string }).status,
-  })
-  return { status: 200, body: result }
-}
-
 function assertSinpeWebhookAuth(input: ApiInput): void {
   const secret = (process.env.SINPE_SMS_API_KEY ?? '').trim()
   if (!secret) {
@@ -200,12 +184,6 @@ function assertSinpeWebhookAuth(input: ApiInput): void {
   if ([headerKey, bearer, ...fromBody].some((value) => sameSecret(value, secret))) {
     return
   }
-  // SMS Forwarder en el evento manda from/text y no puede poner el header.
-  // Una clave distinta sigue rechazada. Sin clave, el SMS del banco entra.
-  if (!headerKey && !bearer && fromBody.length === 0 && hasForwardedSms(input.body)) {
-    console.info('[sinpe-webhook-auth]', { accepted: 'sms-without-key', bodyKeys: Object.keys(input.body) })
-    return
-  }
   console.info('[sinpe-webhook-auth]', {
     bodyKeys: Object.keys(input.body),
     hasApiKeyHeader: headerKey.length > 0,
@@ -218,12 +196,6 @@ function assertSinpeWebhookAuth(input: ApiInput): void {
       .map((value) => createHash('sha256').update(value).digest('hex').slice(0, 12)),
   })
   throw new AuthError('Webhook SINPE no autorizado', 401)
-}
-
-function hasForwardedSms(body: Record<string, unknown>): boolean {
-  const text = [body.text, body.message, body.content, body.sms, body.body]
-    .find((value) => typeof value === 'string' && value.trim().length > 12)
-  return typeof text === 'string'
 }
 
 function sameSecret(presented: string, secret: string): boolean {

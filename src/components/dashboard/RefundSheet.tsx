@@ -73,7 +73,7 @@ export function RefundSheet({
             <p className="text-sm text-white/80">
               Lo que no gastaste vuelve por SINPE Móvil. Si el saldo es ROJOS, la paridad es
               ₡1,000. Si el saldo es USDC, se usa la tasa congelada del evento y el USDC vuelve
-              a la tesorería por el contrato.
+              a la tesorería.
             </p>
             <p className="text-2xl font-semibold tabular-nums">
               {refundingUsdc

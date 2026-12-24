@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { LoaderCircle } from 'lucide-react'
 import { ErrorModal } from '@/components/feedback/ErrorModal'
+import { LoadingHint } from '@/components/feedback/LoadingHint'
 import { SuccessModal } from '@/components/feedback/SuccessModal'
 import { readableError } from '@/lib/auth/readableError'
 import {
@@ -14,9 +15,9 @@ import {
   markPayoutPaid,
 } from '@/lib/events/api'
 import type { EventCloseout, EventPayout } from '@/types/event'
-import { formatAmount } from '@/lib/stellar/useAccountBalances'
 import type { EventOrder } from '@/types/event'
 import { EventQrScanner } from './EventQrScanner'
+import { EventMoney } from './EventMoney'
 
 const STATUS_LABEL: Record<EventOrder['status'], string> = {
   preparing: 'Pendiente',
@@ -37,6 +38,7 @@ export function MerchantOrderQueue({
   asAdmin?: boolean
 } = {}) {
   const [orders, setOrders] = useState<EventOrder[]>([])
+  const [readyToShow, setReadyToShow] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [errorTitle, setErrorTitle] = useState('No se puede entregar')
   const [delivered, setDelivered] = useState<EventOrder | null>(null)
@@ -57,11 +59,18 @@ export function MerchantOrderQueue({
 
   useEffect(() => {
     let cancelled = false
-    void reload().catch((err) => {
-      if (!cancelled) {
-        setError(readableError(err))
-      }
-    })
+    setReadyToShow(false)
+    void reload()
+      .catch((err) => {
+        if (!cancelled) {
+          setError(readableError(err))
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setReadyToShow(true)
+        }
+      })
     void fetchCloseouts(asAdmin ? merchantId : undefined)
       .then((result) => {
         if (!cancelled) {
@@ -193,6 +202,9 @@ export function MerchantOrderQueue({
         </section>
 
         <div className="space-y-5">
+          {!readyToShow && open.length === 0 ? (
+            <LoadingHint label="Cargando pedidos…" />
+          ) : null}
           {open.map((order) => {
             const waitingOnCustomer = order.items.some((item) => item.unavailable)
             const tellingCustomer = order.items.some(
@@ -206,7 +218,7 @@ export function MerchantOrderQueue({
                   <p className="text-xs text-app-accent">{STATUS_LABEL[order.status]}</p>
                 </div>
                 <p className="text-sm">
-                  {formatAmount(order.total)} {order.asset}
+                  <EventMoney amount={order.total} asset={order.asset} />
                 </p>
               </div>
               {tellingCustomer ? (

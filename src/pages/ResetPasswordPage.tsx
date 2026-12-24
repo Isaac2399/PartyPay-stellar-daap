@@ -45,7 +45,7 @@ export default function ResetPasswordPage() {
           <button
             type="button"
             className="w-full rounded-2xl bg-app-accent py-3 text-sm font-medium text-white"
-            onClick={() => navigate('/login', { replace: true })}
+            onClick={() => navigate('/iniciar', { replace: true })}
           >
             Ir a iniciar sesión
           </button>

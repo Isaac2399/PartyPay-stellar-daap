@@ -25,6 +25,40 @@ export function referenceFromReceiptText(text: string): string | null {
   return ranked[0] ?? null
 }
 
+const CLAIM_IMAGE_MAX_CHARS = 280_000
+
+/** Jpeg liviano para guardar la foto del comprobante junto al reclamo. */
+export async function compressReceiptForClaim(file: Blob): Promise<string> {
+  if (typeof createImageBitmap !== 'function') {
+    throw new Error('No se pudo preparar el comprobante.')
+  }
+  const bitmap = await createImageBitmap(file)
+  const maxEdge = 1600
+  const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height))
+  const width = Math.max(1, Math.round(bitmap.width * scale))
+  const height = Math.max(1, Math.round(bitmap.height * scale))
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const context = canvas.getContext('2d')
+  if (!context) {
+    bitmap.close()
+    throw new Error('No se pudo preparar el comprobante.')
+  }
+  context.drawImage(bitmap, 0, 0, width, height)
+  bitmap.close()
+  let quality = 0.72
+  let url = canvas.toDataURL('image/jpeg', quality)
+  while (url.length > CLAIM_IMAGE_MAX_CHARS && quality > 0.4) {
+    quality = Math.round((quality - 0.08) * 100) / 100
+    url = canvas.toDataURL('image/jpeg', quality)
+  }
+  if (!url.startsWith('data:image/jpeg') || url.length > CLAIM_IMAGE_MAX_CHARS) {
+    throw new Error('La foto del comprobante es demasiado pesada. Probá con otra más simple.')
+  }
+  return url
+}
+
 export async function readReceiptImage(file: Blob): Promise<{
   text: string
   referenceId: string | null
@@ -58,7 +92,7 @@ function isReference(digits: string): boolean {
   if (digits.length < 6 || digits.length > 40) {
     return false
   }
-  if (digits === '86266696' || digits === '62951541') {
+  if (digits === '70095505' || digits === '86266696' || digits === '62951541') {
     return false
   }
   return true

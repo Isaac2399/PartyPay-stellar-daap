@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { LoaderCircle, Minus, Plus, X } from 'lucide-react'
 import { AuthApiError } from '@/lib/auth/api'
 import { readableError } from '@/lib/auth/readableError'
 import { ErrorModal } from '@/components/feedback/ErrorModal'
+import { LoadingHint } from '@/components/feedback/LoadingHint'
 import { SuccessModal } from '@/components/feedback/SuccessModal'
 import {
   fetchEventCatalog,
@@ -24,7 +25,10 @@ import { stellarConfig } from '@/lib/stellar/config'
 import { formatAmount, useAccountBalances } from '@/lib/stellar/useAccountBalances'
 import { crcForAsset, formatCrc } from '@/lib/events/rate'
 import type { EventOrder, EventProduct, EventVenue } from '@/types/event'
+import { HomeScreenNotifications } from '@/components/pwa/HomeScreenNotifications'
 import { CustomerOrderTicket } from './CustomerOrderTicket'
+import { EventMoney, EventRateNote } from './EventMoney'
+import { chargeForProduct, usdcEventEnabled } from '@/lib/fx/eventRate'
 
 type StockAlternative = {
   id: string
@@ -89,6 +93,7 @@ export function CustomerEventMenu({
   onBack?: () => void
 }) {
   const [venue, setVenue] = useState<EventVenue | null>(null)
+  const [catalogReady, setCatalogReady] = useState(false)
   const [products, setProducts] = useState<EventProduct[]>([])
   const [cart, setCart] = useState<Record<string, number>>({})
   const [orders, setOrders] = useState<EventOrder[]>([])
@@ -106,7 +111,11 @@ export function CustomerEventMenu({
   const openedOrdersRef = useRef(false)
   const nudgedChoiceRef = useRef<Record<string, true>>({})
   const { user } = useAuth()
-  const { balances, reload: reloadBalances } = useAccountBalances(user?.publicKey ?? '')
+  const {
+    balances,
+    loading: balancesLoading,
+    reload: reloadBalances,
+  } = useAccountBalances(user?.publicKey ?? '')
 
   function applyOrders(nextOrders: EventOrder[]) {
     const prev = statusByIdRef.current
@@ -223,9 +232,14 @@ export function CustomerEventMenu({
         if (!cancelled && full) {
           setError(readableError(err))
         }
+      } finally {
+        if (!cancelled && full) {
+          setCatalogReady(true)
+        }
       }
     }
 
+    setCatalogReady(false)
     void load(true)
     const id = window.setInterval(() => void load(false), 4000)
     return () => {
@@ -282,6 +296,22 @@ export function CustomerEventMenu({
         .filter((line) => line.qty > 0),
     [cart, products],
   )
+  const cartCrc = useMemo(() => {
+    if (!usdcEventEnabled()) {
+      return 0
+    }
+    return lines.reduce((sum, line) => {
+      return (
+        sum +
+        chargeForProduct({
+          price: line.product.price,
+          asset: line.product.asset,
+          qty: line.qty,
+          promo: line.product.promo,
+        }).lineCrc
+      )
+    }, 0)
+  }, [lines])
 
   async function checkout() {
     if (lines.length === 0) {
@@ -412,22 +442,28 @@ export function CustomerEventMenu({
         <p className="mt-3 text-xs font-medium uppercase tracking-wide text-app-muted">
           Saldo
         </p>
-        <p className="mt-1 flex items-baseline gap-2">
-          <span className="text-4xl font-semibold tracking-tight tabular-nums">
-            {venue?.crcPerUsd
-              ? formatCrc(Math.round(Number(balances.usdc) * venue.crcPerUsd))
-              : formatAmount(balances.usdc)}
-          </span>
-          <span className="text-lg font-medium text-white/55">
-            {venue?.crcPerUsd ? 'en saldo' : 'USDC'}
-          </span>
-        </p>
-        <p className="mt-1 text-sm text-app-muted">
-          {formatAmount(balances.usdc)} USDC
-          {Number(balances.loyalty) > 0
-            ? ` · ${formatAmount(balances.loyalty)} ${stellarConfig.loyalty.code}`
-            : ''}
-        </p>
+        {balancesLoading ? (
+          <LoadingHint className="mt-2" label="Cargando saldo…" />
+        ) : (
+          <>
+            <p className="mt-1 flex items-baseline gap-2">
+              <span className="text-4xl font-semibold tracking-tight tabular-nums">
+                {venue?.crcPerUsd
+                  ? formatCrc(Math.round(Number(balances.usdc) * venue.crcPerUsd))
+                  : formatAmount(balances.usdc)}
+              </span>
+              <span className="text-lg font-medium text-white/55">
+                {venue?.crcPerUsd ? 'en saldo' : 'USDC'}
+              </span>
+            </p>
+            <p className="mt-1 text-sm text-app-muted">
+              {formatAmount(balances.usdc)} USDC
+              {Number(balances.loyalty) > 0
+                ? ` · ${formatAmount(balances.loyalty)} ${stellarConfig.loyalty.code}`
+                : ''}
+            </p>
+          </>
+        )}
         <h1 className="mt-4 text-2xl font-semibold">{venue?.title ?? 'Evento'}</h1>
         <p className="mt-1 text-base text-app-muted">
           {venue?.mode === 'store'
@@ -436,6 +472,8 @@ export function CustomerEventMenu({
           Sin comisión de red.
         </p>
       </div>
+
+      <HomeScreenNotifications />
 
       <div className="grid grid-cols-2 gap-2">
         <button
@@ -465,25 +503,27 @@ export function CustomerEventMenu({
       {panel === 'carta' ? (
       <section className="space-y-3">
         <h2 className="text-xl font-semibold">Productos</h2>
-        {products.length === 0 ? (
+        {!catalogReady ? (
+          <LoadingHint label="Cargando la carta…" />
+        ) : products.length === 0 ? (
           <p className="text-sm text-app-muted">Aún no hay carta en esta barra.</p>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-3 min-[430px]:max-sm:grid-cols-2 sm:grid-cols-2 xl:grid-cols-3">
             {products.map((product) => {
               const qty = cart[product.id] ?? 0
               const soldOut = product.stock <= 0
               return (
-                <article key={product.id} className="flex flex-col rounded-[28px] bg-app-card">
+                <article key={product.id} className="flex flex-col rounded-[28px] bg-app-card min-[430px]:max-sm:rounded-3xl">
                   {product.image ? (
                     <img
                       src={product.image}
                       alt={product.name}
-                      className="h-56 w-full bg-[#1c1c1e] object-contain"
+                      className="h-56 w-full bg-[#1c1c1e] object-contain min-[430px]:max-sm:h-32"
                     />
                   ) : null}
-                  <div className="flex flex-1 flex-col p-5">
-                  <h3 className="text-xl font-semibold">{product.name}</h3>
-                  <p className="mt-1 text-lg text-white/90">
+                  <div className="flex flex-1 flex-col p-5 min-[430px]:max-sm:p-3">
+                  <h3 className="text-xl font-semibold min-[430px]:max-sm:text-base">{product.name}</h3>
+                  <p className="mt-1 text-lg text-white/90 min-[430px]:max-sm:text-sm">
                     {priceLabel(product.price, product.asset, venue?.crcPerUsd)}
                   </p>
                   {product.promo ? (
@@ -497,7 +537,7 @@ export function CustomerEventMenu({
                     <button
                       type="button"
                       aria-label={`Quitar ${product.name}`}
-                      className="grid h-16 w-16 place-items-center rounded-full bg-app-chip disabled:opacity-40"
+                      className="grid h-16 w-16 place-items-center rounded-full bg-app-chip disabled:opacity-40 min-[430px]:max-sm:h-11 min-[430px]:max-sm:w-11"
                       disabled={busy || qty <= 0}
                       onClick={() =>
                         setCart((prev) => ({
@@ -508,13 +548,13 @@ export function CustomerEventMenu({
                     >
                       <Minus className="h-7 w-7" />
                     </button>
-                    <span className="min-w-10 text-center text-3xl font-semibold tabular-nums">
+                    <span className="min-w-10 text-center text-3xl font-semibold tabular-nums min-[430px]:max-sm:min-w-6 min-[430px]:max-sm:text-xl">
                       {qty}
                     </span>
                     <button
                       type="button"
                       aria-label={`Agregar ${product.name}`}
-                      className="grid h-16 w-16 place-items-center rounded-full bg-app-accent disabled:opacity-40"
+                      className="grid h-16 w-16 place-items-center rounded-full bg-app-accent disabled:opacity-40 min-[430px]:max-sm:h-11 min-[430px]:max-sm:w-11"
                       disabled={busy || soldOut || qty >= product.stock}
                       onClick={() =>
                         setCart((prev) => ({
@@ -538,7 +578,7 @@ export function CustomerEventMenu({
       {panel === 'carta' && lines.length > 0 ? (
         <button
           type="button"
-          className="sticky bottom-24 z-20 w-full lg:bottom-6 rounded-[28px] bg-app-accent py-5 text-xl font-semibold text-white shadow-[0_8px_30px_rgba(0,0,0,0.45)] disabled:opacity-60"
+          className="event-pay sticky z-20 w-full rounded-[28px] bg-app-accent py-5 text-xl font-semibold text-white shadow-[0_8px_30px_rgba(0,0,0,0.45)] disabled:opacity-60"
           disabled={busy}
           aria-busy={busy}
           onClick={() => void checkout()}
@@ -549,7 +589,9 @@ export function CustomerEventMenu({
               Pagando…
             </span>
           ) : (
-            `Pagar y ordenar (${lines.length})`
+            usdcEventEnabled()
+              ? `Pagar ${formatCrc(cartCrc)} (${lines.length})`
+              : `Pagar y ordenar (${lines.length})`
           )}
         </button>
       ) : null}
@@ -628,7 +670,9 @@ export function CustomerEventMenu({
         </section>
       ) : null}
 
-      {pendingOrders.length === 0 && paidOrders.length === 0 && cancelledOrders.length === 0 ? (
+      {!catalogReady ? (
+        <LoadingHint label="Cargando pedidos…" />
+      ) : pendingOrders.length === 0 && paidOrders.length === 0 && cancelledOrders.length === 0 ? (
         <p className="text-sm text-app-muted">Todavía no tienes pedidos en esta barra.</p>
       ) : null}
       </>
@@ -791,9 +835,10 @@ function OrderReceipt({
           <Row label="La barra recibió" value={formatAmount(order.net ?? order.total)} />
           <Row
             label={percent ? `PartyPay ${percent}` : 'PartyPay'}
-            value={formatAmount(order.fee ?? '0')}
+            value={<EventMoney amount={order.fee ?? '0'} asset={order.asset} />}
           />
         </dl>
+        <EventRateNote className="mt-3 text-center" />
         <p className="mt-3 text-center text-sm text-app-muted">Sin comisión de red.</p>
         {expert ? (
           <a
@@ -853,7 +898,8 @@ function MissingProductNotice({
         <ul className="mt-4 space-y-2 text-sm">
           {missing.map((item) => (
             <li key={item.productId}>
-              {item.qty}× {item.name}. Pagaste {formatAmount(item.lineTotal)} {order.asset}.
+              {item.qty}× {item.name}. Pagaste{' '}
+              <EventMoney amount={item.lineTotal} asset={order.asset} />.
             </li>
           ))}
         </ul>
@@ -958,7 +1004,7 @@ function priceLabel(amount: string, asset: string, crcPerUsd: number | undefined
   return `${formatCrc(crc)} · ${formatAmount(amount)} ${asset}`
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+function Row({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-3">
       <dt className="text-app-muted">{label}</dt>

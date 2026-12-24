@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ErrorModal } from '@/components/feedback/ErrorModal'
+import { LoadingHint } from '@/components/feedback/LoadingHint'
 import { AssetCard } from '@/components/rwa/AssetCard'
 import { AssetDetailModal } from '@/components/rwa/AssetDetailModal'
 import { BarList } from '@/components/charts/Charts'
@@ -24,7 +25,7 @@ export default function RwaMarketplacePage() {
           Compare APY, cupo, renta mensual del mínimo y respaldo legal antes de comprar.
         </p>
       </div>
-      {loading ? <p className="text-sm text-app-muted">Cargando listados…</p> : null}
+      {loading ? <LoadingHint label="Cargando listados…" /> : null}
       {error ? <ErrorModal message={error} /> : null}
 
       {ranked.length > 0 ? (

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { LoadingHint } from '@/components/feedback/LoadingHint'
 import { ErrorModal } from '@/components/feedback/ErrorModal'
 import {
   assignDeposit,
@@ -11,6 +12,14 @@ import {
 import { readableError } from '@/lib/auth/readableError'
 import { formatAmount } from '@/lib/stellar/useAccountBalances'
 import { shortenPublicKey } from '@/lib/userDisplay'
+import {
+  creditedTokenCode,
+  eventTokenCode,
+  formatCrc,
+  usdcEventEnabled,
+  usdcToCrc,
+} from '@/lib/fx/eventRate'
+import { EventRateNote } from '@/components/event/EventMoney'
 
 export function UnassignedDepositsPanel() {
   const [query, setQuery] = useState('')
@@ -66,10 +75,11 @@ export function UnassignedDepositsPanel() {
       <div>
         <h2 className="text-sm font-semibold">Depósitos y reclamos SINPE</h2>
         <p className="mt-1 text-xs text-app-muted">
-          Si el SMS tarda, el cliente puede mandar el número de referencia. Acá
-          ves esos reclamos y los SMS sin cuenta. Si otorgás a mano con ese
-          número, queda marcado y no se entrega otra vez automático.
+          Si el correo tarda, el cliente puede mandar el número de referencia. Acá
+          ves esos reclamos y los comprobantes sin cuenta. Si otorgás a mano con
+          ese número, queda marcado y no se entrega otra vez automático.
         </p>
+        <EventRateNote className="mt-2" />
       </div>
       <form
         className="flex gap-2"
@@ -81,7 +91,7 @@ export function UnassignedDepositsPanel() {
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="SMS, comprobante o código del banco"
+          placeholder="Correo, comprobante o código del banco"
           className="min-w-0 flex-1 rounded-2xl bg-app-chip px-3 py-2 text-sm outline-none"
         />
         <button
@@ -96,9 +106,9 @@ export function UnassignedDepositsPanel() {
         className="w-full rounded-2xl bg-app-chip py-2 text-sm font-medium"
         onClick={() => setManualOpen(true)}
       >
-        Otorgar ROJOS por número de referencia
+        Otorgar {eventTokenCode()} por número de referencia
       </button>
-      {loading ? <p className="text-sm text-app-muted">Cargando…</p> : null}
+      {loading ? <LoadingHint label="Cargando depósitos…" /> : null}
       {error ? <ErrorModal message={error} onClose={() => setError(null)} /> : null}
       {deposits.length === 0 && !loading ? (
         <p className="rounded-[24px] bg-app-card px-4 py-6 text-center text-sm text-app-muted">
@@ -109,14 +119,14 @@ export function UnassignedDepositsPanel() {
       {claims.length > 0 ? (
         <DepositGroup
           title="Reclamos por referencia"
-          hint="El cliente envió el número porque el SMS no llegó o no se emparejó."
+          hint="El cliente envió el número porque el correo no llegó o no se emparejó."
           rows={claims}
           onAssign={setAssigning}
         />
       ) : null}
       {unmatched.length > 0 ? (
         <DepositGroup
-          title="SMS sin cuenta"
+          title="Correos sin cuenta"
           hint="Llegó el mensaje pero no hay código sc…ts válido."
           rows={unmatched}
           onAssign={setAssigning}
@@ -154,6 +164,21 @@ export function UnassignedDepositsPanel() {
   )
 }
 
+function ClaimReceiptImage({ src }: { src?: string }) {
+  if (!src) {
+    return null
+  }
+  return (
+    <a href={src} target="_blank" rel="noreferrer" className="mt-3 block">
+      <img
+        src={src}
+        alt="Comprobante enviado con el reclamo"
+        className="max-h-48 w-full rounded-2xl object-contain bg-black/30"
+      />
+    </a>
+  )
+}
+
 function DepositGroup({
   title,
   hint,
@@ -183,7 +208,8 @@ function DepositGroup({
                 minimumFractionDigits: 2,
                 maximumFractionDigits: 2,
               })}{' '}
-              → {formatAmount(String(row.calculatedRojos))} ROJOS
+              → {formatAmount(String(row.calculatedRojos))}{' '}
+              {creditedTokenCode(row.crcAmount, row.calculatedRojos)}
               {row.promoApplied ? (
                 <span className="ml-2 text-[11px] text-app-accent">promo</span>
               ) : null}
@@ -201,9 +227,10 @@ function DepositGroup({
             </p>
             {row.rawMessage ? (
               <p className="mt-1 break-all text-[11px] text-white/55">
-                SMS: {row.rawMessage}
+                Correo: {row.rawMessage}
               </p>
             ) : null}
+            <ClaimReceiptImage src={row.claimReceiptImage} />
             <p className="mt-1 text-[11px] uppercase tracking-wide text-app-muted">
               {statusLabel(row)}
             </p>
@@ -281,7 +308,7 @@ function AssignModal({
           Comprobante {deposit.referenceId}
         </p>
         <p className="mt-1 text-[11px] text-white/60">
-          Al confirmar, este número queda marcado como otorgado a mano y el SMS
+          Al confirmar, este número queda marcado como otorgado a mano y el correo
           posterior no vuelve a acreditar.
         </p>
         {deposit.rawMessage ? (
@@ -289,7 +316,8 @@ function AssignModal({
             {deposit.rawMessage}
           </p>
         ) : null}
-        <label className="mt-3 block text-xs text-app-muted">Monto CRC del SMS</label>
+        <ClaimReceiptImage src={deposit.claimReceiptImage} />
+        <label className="mt-3 block text-xs text-app-muted">Monto CRC del correo</label>
         <input
           value={crc}
           onChange={(event) => setCrc(event.target.value)}
@@ -406,14 +434,16 @@ function ManualGrantModal({
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 sm:items-center">
       <div className="max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-[28px] bg-app-card p-5">
         <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-base font-semibold">Otorgar ROJOS por referencia</h3>
+          <h3 className="text-base font-semibold">
+            Otorgar {eventTokenCode()} por referencia
+          </h3>
           <button type="button" className="text-sm text-app-muted" onClick={onClose}>
             Cerrar
           </button>
         </div>
         <p className="text-xs text-app-muted">
-          Podés dar ROJOS con un número de comprobante aunque no haya llegado
-          reclamo ni SMS. Ese número queda marcado para no acreditarlo otra vez.
+          Podés dar {eventTokenCode()} con un número de comprobante aunque no haya llegado
+          reclamo ni correo. Ese número queda marcado para no acreditarlo otra vez.
         </p>
         <label className="mt-3 block text-xs text-app-muted">Número de referencia</label>
         <input
@@ -422,14 +452,21 @@ function ManualGrantModal({
           placeholder="12345678"
           className="mt-1 w-full rounded-2xl bg-app-chip px-3 py-2 text-sm outline-none"
         />
-        <label className="mt-3 block text-xs text-app-muted">ROJOS a otorgar</label>
+        <label className="mt-3 block text-xs text-app-muted">
+          {eventTokenCode()} a otorgar
+        </label>
         <input
           value={rojos}
           onChange={(event) => setRojos(event.target.value)}
           inputMode="decimal"
-          placeholder="Ej. 10"
+          placeholder={usdcEventEnabled() ? 'Ej. 22.4504403' : 'Ej. 10'}
           className="mt-1 w-full rounded-2xl bg-app-chip px-3 py-2 text-sm outline-none"
         />
+        {usdcEventEnabled() && Number(rojos.replace(/,/g, '.')) > 0 ? (
+          <p className="mt-1 text-xs text-app-muted">
+            Equivale a {formatCrc(usdcToCrc(rojos.replace(/,/g, '.')))} al tipo fijo.
+          </p>
+        ) : null}
         <UserPicker
           query={query}
           setQuery={setQuery}

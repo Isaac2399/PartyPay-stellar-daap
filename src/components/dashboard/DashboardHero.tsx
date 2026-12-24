@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ErrorModal } from '@/components/feedback/ErrorModal'
+import { LoadingHint } from '@/components/feedback/LoadingHint'
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -8,7 +9,7 @@ import {
   ScanLine,
 } from 'lucide-react'
 import { formatAmount } from '@/lib/stellar/useAccountBalances'
-import { hasUsdcTrustline, type AccountBalances } from '@/lib/stellar/getBalances'
+import type { AccountBalances } from '@/lib/stellar/getBalances'
 import { stellarConfig } from '@/lib/stellar/config'
 import { formatCrc } from '@/lib/events/rate'
 import { AddFundsSheet } from '@/components/dashboard/DepositOnRamp'
@@ -19,15 +20,14 @@ import {
   shortenPublicKey,
 } from '@/lib/userDisplay'
 import type { AppUser } from '@/types/user'
-import type { Sep24Transaction } from '@/lib/sep24/types'
 
 type DashboardHeroProps = {
   user: AppUser
   balances: AccountBalances
   error: string | null
+  balancesLoading?: boolean
   onScan: () => void
   onSend: () => void
-  onDepositCompleted?: (tx: Sep24Transaction) => void
   onRojosCredited?: () => void
   /** Vista cliente: solo el saldo ROJOS, sin XLM, USDC ni envío. */
   loyaltyOnly?: boolean
@@ -47,9 +47,9 @@ export function DashboardHero({
   user,
   balances,
   error,
+  balancesLoading = false,
   onScan,
   onSend,
-  onDepositCompleted,
   onRojosCredited,
   loyaltyOnly = false,
   usdcFirst = false,
@@ -122,23 +122,29 @@ export function DashboardHero({
       </div>
 
       <div>
-        <p className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-          <span className="min-w-0 break-all text-4xl font-semibold tracking-tight tabular-nums min-[380px]:text-5xl">
-            {usdcFirst && crcPerUsd
-              ? formatCrc(Math.round(Number(selected.value) * crcPerUsd))
-              : usdcFirst
-                ? formatAmount(selected.value)
-                : loyaltyOnly
-                  ? formatRojos(selected.value)
-                  : formatAmount(selected.value)}
-          </span>
-          <span className="text-lg font-medium text-white/55">
-            {usdcFirst && crcPerUsd ? 'en saldo' : selected.code}
-          </span>
-        </p>
-        {usdcFirst ? (
-          <p className="mt-1 text-sm text-app-muted">{formatAmount(selected.value)} USDC</p>
-        ) : null}
+        {balancesLoading ? (
+          <LoadingHint className="py-3" label="Cargando saldo…" />
+        ) : (
+          <>
+            <p className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+              <span className="min-w-0 break-all text-4xl font-semibold tracking-tight tabular-nums min-[380px]:text-5xl">
+                {usdcFirst && crcPerUsd
+                  ? formatCrc(Math.round(Number(selected.value) * crcPerUsd))
+                  : usdcFirst
+                    ? formatAmount(selected.value)
+                    : loyaltyOnly
+                      ? formatRojos(selected.value)
+                      : formatAmount(selected.value)}
+              </span>
+              <span className="text-lg font-medium text-white/55">
+                {usdcFirst && crcPerUsd ? 'en saldo' : selected.code}
+              </span>
+            </p>
+            {usdcFirst ? (
+              <p className="mt-1 text-sm text-app-muted">{formatAmount(selected.value)} USDC</p>
+            ) : null}
+          </>
+        )}
         {loyaltyOnly || usdcFirst ? (
           <p className="mt-2 text-xs text-app-muted">Sin comisión de red. PartyPay la cubre.</p>
         ) : (
@@ -179,7 +185,7 @@ export function DashboardHero({
       </div>
 
       {loyaltyOnly ? (
-        <div className="grid gap-3">
+        <div className="grid gap-3 min-[430px]:grid-cols-2">
           <button
             type="button"
             onClick={() => setReceiveOpen(true)}
@@ -205,11 +211,9 @@ export function DashboardHero({
         <AddFundsSheet
           publicKey={user.publicKey}
           copied={copied}
-          hasUsdcTrustline={hasUsdcTrustline(balances)}
           customer={loyaltyOnly}
           onCopy={() => void copyPublicKey()}
           onClose={() => setReceiveOpen(false)}
-          onDepositCompleted={onDepositCompleted}
           onRojosCredited={onRojosCredited}
         />
       ) : null}

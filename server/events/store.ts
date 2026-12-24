@@ -20,6 +20,12 @@ export async function loadEventStore(): Promise<EventStoreData> {
   if (await eventsPostgresReady()) {
     return withDb((sql) => loadEventStoreRow(sql))
   }
+  if (databaseConfigured()) {
+    throw new AuthError(
+      'Los pedidos y cierres del evento ya no se leen de KV. Corre npm run db:migrate-events.',
+      503,
+    )
+  }
 
   if (kvConfigured()) {
     const raw = await kvCommand<string | EventStoreData | null>(['GET', KV_KEY])
@@ -34,7 +40,7 @@ export async function loadEventStore(): Promise<EventStoreData> {
 
   if (process.env.VERCEL) {
     throw new AuthError(
-      'En Vercel hace falta Postgres o Vercel KV para guardar el bar del evento.',
+      'En Vercel hace falta Postgres para guardar el bar del evento.',
       503,
     )
   }
@@ -77,6 +83,12 @@ export async function saveEventStore(store: EventStoreData): Promise<void> {
     await withDb((sql) => saveEventStoreRow(sql, store))
     return
   }
+  if (databaseConfigured()) {
+    throw new AuthError(
+      'Los pedidos y cierres del evento ya no se escriben en KV. Corre npm run db:migrate-events.',
+      503,
+    )
+  }
 
   if (kvConfigured()) {
     await kvCommand(['SET', KV_KEY, JSON.stringify(store)])
@@ -85,7 +97,7 @@ export async function saveEventStore(store: EventStoreData): Promise<void> {
 
   if (process.env.VERCEL) {
     throw new AuthError(
-      'En Vercel hace falta Postgres o Vercel KV para guardar el bar del evento.',
+      'En Vercel hace falta Postgres para guardar el bar del evento.',
       503,
     )
   }

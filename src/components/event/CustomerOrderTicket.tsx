@@ -2,6 +2,14 @@ import { QRCodeSVG } from 'qrcode.react'
 import type { EventOrder, EventProduct, EventProductPromo } from '@/types/event'
 import { formatAmount } from '@/lib/stellar/useAccountBalances'
 import { crcForAsset, formatCrc } from '@/lib/events/rate'
+import {
+  chargeForProduct,
+  formatUsdc,
+  sameEventAsset,
+  usdcEventEnabled,
+  usdcToCrc,
+} from '@/lib/fx/eventRate'
+import { EventMoney } from './EventMoney'
 
 const STATUS_LABEL: Record<EventOrder['status'], string> = {
   preparing: 'En preparación',
@@ -78,7 +86,7 @@ export function CustomerOrderTicket({
             ? products.filter(
                 (product) =>
                   product.id !== item.productId &&
-                  product.asset === order.asset &&
+                  sameEventAsset(product.asset, order.asset) &&
                   product.stock >= item.qty &&
                   !order.items.some((row) => row.productId === product.id),
               )
@@ -96,14 +104,14 @@ export function CustomerOrderTicket({
                   ) : null}
                 </span>
                 <span>
-                  {formatAmount(item.lineTotal)} {order.asset}
+                  <EventMoney amount={item.lineTotal} asset={order.asset} />
                 </span>
               </div>
               {item.unavailable && onRefund ? (
                 <div className="space-y-2 rounded-2xl bg-app-chip p-3">
                   <p className="text-xs leading-relaxed text-app-muted">
-                    Pagaste {formatAmount(item.lineTotal)} {order.asset} por esta línea. El
-                    contrato cobra o devuelve solo la diferencia.
+                    Pagaste <EventMoney amount={item.lineTotal} asset={order.asset} /> por esta
+                    línea. El contrato cobra o devuelve solo la diferencia.
                   </p>
                   {options.map((product) => {
                     const next = quoteLine(product, item.qty)
@@ -124,12 +132,25 @@ export function CustomerOrderTicket({
                           {same
                             ? 'Mismo precio'
                             : delta > 0
-                              ? `Pagas ${formatAmount(String(delta))} más`
-                              : `Te devuelven ${formatAmount(String(-delta))}`}
+                              ? `Pagas ${moneyDelta(delta)} más`
+                              : `Te devuelven ${moneyDelta(-delta)}`}
                         </span>
                       </span>
                       <span className="shrink-0 tabular-nums">
-                        {formatAmount(String(next))} {product.asset}
+                        {usdcEventEnabled() ? (
+                          formatCrc(
+                            chargeForProduct({
+                              price: product.price,
+                              asset: product.asset,
+                              qty: item.qty,
+                              promo: product.promo,
+                            }).lineCrc,
+                          )
+                        ) : (
+                          <>
+                            {formatAmount(String(next))} {product.asset}
+                          </>
+                        )}
                       </span>
                     </button>
                     )
@@ -163,7 +184,25 @@ export function CustomerOrderTicket({
   )
 }
 
+function moneyDelta(amount: number): string {
+  if (usdcEventEnabled()) {
+    const crc = usdcToCrc(Math.abs(amount))
+    return `${formatCrc(crc)} (${formatUsdc(Math.abs(amount))} USDC)`
+  }
+  return formatAmount(String(amount))
+}
+
 function quoteLine(product: EventProduct, qty: number): number {
+  if (usdcEventEnabled()) {
+    return Number(
+      chargeForProduct({
+        price: product.price,
+        asset: product.asset,
+        qty,
+        promo: product.promo,
+      }).lineUsdc,
+    )
+  }
   const paidQty = payableQty(qty, product.promo)
   const discount = Math.min(Math.max(product.promo?.discountPct ?? 0, 0), 100) / 100
   return Number(product.price) * paidQty * (1 - discount)

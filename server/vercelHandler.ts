@@ -32,6 +32,7 @@ export default async function handler(
       authorization: headerAuth(req),
       apiKey: headerApiKey(req),
       clientIp: clientIpFromHeaders(req.headers, req.socket?.remoteAddress),
+      userAgent: headerValue(req, 'user-agent'),
       body: received.body,
       rawBody: received.rawBody,
       webhookId: headerValue(req, 'svix-id') ?? headerValue(req, 'webhook-id'),
@@ -41,11 +42,18 @@ export default async function handler(
         headerValue(req, 'svix-signature') ?? headerValue(req, 'webhook-signature'),
     })
 
-    res.statusCode = result.status
-    res.setHeader('Content-Type', 'application/json')
     if (result.setCookie) {
       res.setHeader('Set-Cookie', cookieForRequest(result.setCookie, req))
     }
+    if (result.redirect) {
+      res.statusCode = result.status === 302 ? 302 : result.status
+      res.setHeader('Location', result.redirect)
+      res.setHeader('Cache-Control', 'no-store')
+      res.end()
+      return
+    }
+    res.statusCode = result.status
+    res.setHeader('Content-Type', 'application/json')
     res.end(JSON.stringify(result.body))
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Error interno'

@@ -8,6 +8,7 @@ import {
   refundCustomerBalance,
   settleCashRefund,
 } from './service.js'
+import { ensureUsdcEventRate } from '../fx/eventRate.js'
 
 type ApiInput = {
   method: string
@@ -38,6 +39,9 @@ export async function handleCashRoutes(
 ): Promise<ApiResult | null> {
   const path = (input.path.split('?')[0] ?? input.path).replace(/\/$/, '') || '/'
   const method = input.method.toUpperCase()
+  if (path.includes('/cash') || path === '/api/payments/refund') {
+    await ensureUsdcEventRate()
+  }
 
   if (method === 'GET' && path === '/api/admin/cash-credits') {
     const session = await userFromCookieHeader(input.cookie)

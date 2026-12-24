@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { userFromCookieHeader, type PublicUser } from '../auth.js'
 import { AuthError } from '../errors.js'
 import { getVapidPublicKey, isPushConfigured } from './push.js'
@@ -20,6 +21,7 @@ import {
   getEventDetailForAdmin,
   listEventsForAdmin,
   listVenues,
+  settlementSnapshot,
   markOrderReady,
   markProductUnavailable,
   placeOrder,
@@ -37,6 +39,8 @@ import {
   eventStorageStatus,
   latestFrozenRate,
 } from './service.js'
+import { claimQrScan, listQrScans, recordQrScan } from './qrLog.js'
+import { ensureEventRate, ensureUsdcEventRate } from '../fx/eventRate.js'
 import {
   addScreenClip,
   addScreenSponsor,
@@ -52,10 +56,14 @@ type ApiInput = {
   method: string
   path: string
   cookie?: string
+  apiKey?: string
+  authorization?: string
+  clientIp?: string
+  userAgent?: string
   body: Record<string, unknown>
 }
 
-type ApiResult = { status: number; body: unknown; setCookie?: string }
+type ApiResult = { status: number; body: unknown; setCookie?: string; redirect?: string }
 
 export async function handleEventRoutes(
   input: ApiInput,
@@ -64,6 +72,48 @@ export async function handleEventRoutes(
   const method = input.method.toUpperCase()
   if (!path.startsWith('/api/events')) {
     return null
+  }
+
+  if (method === 'GET' && path === '/api/events/fx-rate') {
+    const rate = await ensureEventRate()
+    return { status: 200, body: { rate } }
+  }
+
+  await ensureUsdcEventRate()
+
+  if (method === 'GET' && path === '/api/events/qr-open') {
+    const session = await userFromCookieHeader(input.cookie)
+    let scanId = ''
+    try {
+      const scan = await recordQrScan({
+        ip: input.clientIp ?? '',
+        userAgent: input.userAgent ?? '',
+        user: session,
+      })
+      scanId = scan.id
+    } catch (error) {
+      console.error('[events] no se pudo guardar el escaneo', error)
+    }
+    const next = scanId ? `/iniciar?scan=${encodeURIComponent(scanId)}` : '/iniciar'
+    return { status: 302, body: {}, redirect: next }
+  }
+
+  if (method === 'POST' && path === '/api/events/qr-claim') {
+    const session = await userFromCookieHeader(input.cookie)
+    if (!session) {
+      throw new AuthError('Inicia sesión para guardar quién escaneó', 401)
+    }
+    const scanId = String(input.body.scanId ?? input.body.id ?? '').trim()
+    const saved = await claimQrScan(scanId, session)
+    return { status: 200, body: { ok: saved } }
+  }
+
+  if (method === 'GET' && path === '/api/events/qr-log') {
+    const session = await userFromCookieHeader(input.cookie)
+    if (!session || (session.role !== 'admin' && session.role !== 'merchant')) {
+      throw new AuthError('Solo la barra puede ver el registro de escaneos', 403)
+    }
+    return { status: 200, body: { scans: await listQrScans() } }
   }
 
   if (method === 'GET' && path === '/api/events/venues') {
@@ -99,6 +149,42 @@ export async function handleEventRoutes(
       throw new AuthError('Falta la empresa de la barra', 400)
     }
     return { status: 200, body: await getBoard(merchantId) }
+  }
+
+  if (path === '/api/events/settlement') {
+    assertSettlementKey(input)
+    if (method === 'GET') {
+      const merchantId = String(input.body.merchantId ?? '').trim()
+      return { status: 200, body: await settlementSnapshot(merchantId || undefined) }
+    }
+    if (method === 'POST') {
+      const merchantId = String(input.body.merchantId ?? '').trim()
+      const productId = String(input.body.productId ?? input.body.id ?? '').trim()
+      if (!merchantId || !productId) {
+        throw new AuthError('Faltan la empresa y el producto', 400)
+      }
+      const product = await updateProduct(merchantId, {
+        id: productId,
+        stock: input.body.stock,
+      })
+      return {
+        status: 200,
+        body: {
+          product: {
+            id: product.id,
+            merchantId: product.merchantId,
+            name: product.name,
+            price: product.price,
+            asset: product.asset,
+            stock: product.stock,
+            active: product.active,
+            pickupLabel: product.pickupLabel,
+            updatedAt: product.updatedAt,
+          },
+        },
+      }
+    }
+    throw new AuthError('Método no permitido', 405)
   }
 
   if (method === 'GET' && path === '/api/events/screen-asset') {
@@ -470,6 +556,28 @@ function resolveBarMerchantId(
     return merchantId
   }
   throw new AuthError('Solo la empresa o el super admin pueden entregar pedidos', 403)
+}
+
+function assertSettlementKey(input: ApiInput) {
+  const secret = (process.env.SETTLEMENT_API_KEY ?? '').trim()
+  if (!secret) {
+    throw new AuthError('SETTLEMENT_API_KEY no está configurada', 503)
+  }
+  const header = (input.apiKey ?? '').trim()
+  const bearer = (input.authorization ?? '').replace(/^Bearer\s+/i, '').trim()
+  const ok = [header, bearer].some((value) => sameSettlementKey(value, secret))
+  if (!ok) {
+    throw new AuthError('Clave de liquidación inválida', 401)
+  }
+}
+
+function sameSettlementKey(presented: string, secret: string): boolean {
+  if (!presented) {
+    return false
+  }
+  const left = createHash('sha256').update(presented).digest()
+  const right = createHash('sha256').update(secret).digest()
+  return timingSafeEqual(left, right)
 }
 
 function parseSubscriptionBody(body: Record<string, unknown>): PushSubscriptionJson {

@@ -9,7 +9,7 @@ import {
 } from 'node:crypto'
 import { Keypair } from '@stellar/stellar-sdk'
 import { AuthError } from './errors.js'
-import { ensureLoyaltyTrustline, provisionStellarAccount } from './provisionAccount.js'
+import { ensureLoyaltyTrustline, ensureUsdcTrustline, provisionStellarAccount } from './provisionAccount.js'
 import { postgresReady, withDb } from './db/client.js'
 import { findLiveSession, insertSession, revokeSession, revokeUserSessions } from './db/sessions.js'
 import {
@@ -740,6 +740,20 @@ export async function ensureUserLoyaltyTrustline(userId: string): Promise<void> 
   } catch (error) {
     const message =
       error instanceof Error ? error.message : 'No se pudo abrir la trustline'
+    throw new AuthError(message, 502)
+  }
+}
+
+export async function ensureUserUsdcTrustline(userId: string): Promise<void> {
+  const user = await findUserById(userId)
+  if (!user?.secretKeyEnc) {
+    return
+  }
+  try {
+    await ensureUsdcTrustline(decryptSecret(user.secretKeyEnc))
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : 'No se pudo abrir la trustline de USDC'
     throw new AuthError(message, 502)
   }
 }

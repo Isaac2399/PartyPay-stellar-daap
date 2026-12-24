@@ -23,7 +23,7 @@ export default function RegisterPage() {
             con el mismo email y contraseña.
           </p>
           <Link
-            to="/login"
+            to="/iniciar"
             className="block rounded-2xl bg-app-accent py-3 text-center text-sm font-medium text-white"
           >
             Ir a iniciar sesión
@@ -55,7 +55,7 @@ export default function RegisterPage() {
       />
       <p className="mt-6 text-center text-sm text-app-muted">
         ¿Ya tienes cuenta?{' '}
-        <Link to="/login" className="font-medium text-app-accent">
+        <Link to="/iniciar" className="font-medium text-app-accent">
           Iniciar sesión
         </Link>
       </p>

@@ -139,6 +139,31 @@ CREATE TABLE IF NOT EXISTS pilot_balance_snapshot (
   recorded_at timestamptz NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS qr_scan_log (
+  id text PRIMARY KEY,
+  created_at timestamptz NOT NULL,
+  campaign text NOT NULL,
+  ip text NOT NULL,
+  user_agent text NOT NULL,
+  device text NOT NULL,
+  user_id text,
+  email text,
+  claimed_at timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS qr_scan_log_created_idx ON qr_scan_log (created_at DESC);
+
+CREATE TABLE IF NOT EXISTS sinpe_claim_receipts (
+  id text PRIMARY KEY,
+  reference_key text NOT NULL,
+  user_id text NOT NULL,
+  image text NOT NULL,
+  created_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS sinpe_claim_receipts_reference_idx
+  ON sinpe_claim_receipts (reference_key, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS account_openings (
   user_id text PRIMARY KEY,
   email text NOT NULL,

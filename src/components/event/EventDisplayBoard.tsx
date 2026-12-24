@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { ErrorModal } from '@/components/feedback/ErrorModal'
+import { LoadingHint } from '@/components/feedback/LoadingHint'
 import { fetchEventBoard, fetchScreenAsset } from '@/lib/events/api'
 import type {
   EventBoardOrder,
@@ -11,7 +12,7 @@ import type {
 } from '@/types/event'
 
 const EMPTY_SCREEN: EventBoardScreen = { sponsors: [], playback: null }
-const APP_SHARE_URL = 'https://partypay-stellar-daap.vercel.app/'
+const QR_OPEN_URL = 'https://partypay-stellar-daap.vercel.app/api/events/qr-open'
 
 export function EventDisplayBoard({ merchantId }: { merchantId: string }) {
   const [venue, setVenue] = useState<EventVenue | null>(null)
@@ -94,22 +95,16 @@ export function EventDisplayBoard({ merchantId }: { merchantId: string }) {
   const live = playback && asset && asset.id === playback.id ? asset : null
 
   return (
-    <div className="event-board relative flex h-dvh flex-col overflow-hidden bg-white px-8 py-6 text-neutral-950 sm:px-24 sm:pt-8 2xl:px-32 2xl:py-10">
-      <HalloweenScene />
-      <header className="relative z-10 mb-4 flex flex-wrap items-end justify-between gap-x-4 gap-y-2 sm:mb-6">
+    <div className="event-board relative flex h-dvh flex-col overflow-hidden bg-white px-[2.2vw] py-[1.6vh] text-neutral-950">
+      <header className="relative z-10 mb-[1.2vh] flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <p className="text-xs uppercase tracking-[0.2em] text-app-accent sm:text-sm">
-            Retiro en barra
+          <p className="text-[clamp(0.85rem,1.3vw,1.35rem)] uppercase tracking-[0.18em] text-neutral-500">
+            Pedidos · {venue?.pickupLabel ?? 'Barra'}
           </p>
-          <h1 className="mt-2 break-words text-3xl font-semibold sm:text-4xl 2xl:text-6xl">
+          <h1 className="mt-1 break-words text-[clamp(2rem,3.6vw,4.25rem)] font-semibold leading-none tracking-tight">
             {venue?.title ?? 'Evento'}
           </h1>
-        </div>
-        <div className="flex items-center gap-4">
-          <AppShareQr />
-          <p className="text-base text-neutral-500 sm:text-lg 2xl:text-2xl">
-            {venue?.pickupLabel ?? 'Barra'}
-          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
           <button
             type="button"
             className="rounded-full bg-neutral-900/5 px-3 py-1.5 text-xs text-neutral-700 2xl:text-sm"
@@ -136,14 +131,33 @@ export function EventDisplayBoard({ merchantId }: { merchantId: string }) {
           >
             {sound ? 'Sonido activo' : 'Activar sonido'}
           </button>
+          </div>
         </div>
       </header>
 
+      {!venue && !error ? (
+        <LoadingHint tone="light" label="Cargando la pantalla…" />
+      ) : null}
       {error ? <ErrorModal message={error} onClose={() => setError(null)} /> : null}
 
-      <div className="relative z-10 grid min-h-0 min-w-0 flex-1 gap-8 overflow-hidden lg:grid-cols-2">
-        <BoardColumn title="Preparando" orders={preparing} tone="muted" />
-        <BoardColumn title="Listos" orders={ready} tone="ready" />
+      <div className="relative z-10 flex min-h-0 min-w-0 flex-1 flex-col gap-[1.4vh] overflow-hidden">
+        <OrderRushPromo />
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-[1.6vw] overflow-hidden md:grid-cols-2">
+          <BoardColumn
+            title="En cola"
+            hint="Se está preparando"
+            empty="Ningún pedido en cola"
+            orders={preparing}
+            tone="muted"
+          />
+          <BoardColumn
+            title="Listos para recoger"
+            hint="Pasa a la barra con tu número"
+            empty="Ningún pedido listo"
+            orders={ready}
+            tone="ready"
+          />
+        </div>
       </div>
 
       {screen.sponsors.length > 0 ? <SponsorBand sponsors={screen.sponsors} /> : null}
@@ -288,20 +302,21 @@ function PlaybackStage({
 }) {
   return (
     <div className="fixed inset-0 z-30 flex flex-col bg-black">
-      <p className="px-6 pt-5 text-xs uppercase tracking-[0.22em] text-white/50 2xl:text-sm">
+      <p className="px-[2vw] pt-[1.4vh] text-[clamp(0.85rem,1.3vw,1.35rem)] uppercase tracking-[0.22em] text-white/50">
         {playback.title}
       </p>
-      <div className="flex min-h-0 flex-1 items-center justify-center px-6 py-4">
+      <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden px-6 py-4">
         {asset?.kind === 'video' ? (
           <ScreenVideo key={asset.id} src={asset.src} sound={sound} />
         ) : asset ? (
           <img src={asset.src} alt={playback.title} className="max-h-full max-w-full object-contain" />
         ) : (
-          <p className="text-white/50">Cargando…</p>
+          <LoadingHint tone="onDark" label="Cargando el video…" />
         )}
       </div>
-      <div className="flex gap-6 overflow-x-auto bg-black/80 px-6 py-4 text-2xl 2xl:text-4xl">
-        <span className="shrink-0 text-white/50">Preparando</span>
+      <OrderRushPromo layout="bar" />
+      <div className="flex gap-8 overflow-x-auto bg-black/80 px-[2vw] py-[1.4vh] text-[clamp(2rem,4.2vw,4.5rem)] font-semibold">
+        <span className="shrink-0 text-white/50">En cola</span>
         {preparing.length === 0 ? (
           <span className="shrink-0 text-white/30">—</span>
         ) : (
@@ -311,7 +326,7 @@ function PlaybackStage({
             </span>
           ))
         )}
-        <span className="shrink-0 text-app-accent">Listos</span>
+        <span className="shrink-0 text-app-accent">Listos para recoger</span>
         {ready.length === 0 ? (
           <span className="shrink-0 text-white/30">—</span>
         ) : (
@@ -354,211 +369,126 @@ function ScreenVideo({ src, sound }: { src: string; sound: boolean }) {
   )
 }
 
-function HalloweenScene() {
-  return (
-    <div className="halloween-scene" aria-hidden>
-      <SpiderWeb className="web web-tl" />
-      <SpiderWeb className="web web-tr" />
-      <div className="spider-line">
-        <Spider />
-      </div>
-      <FlyingBat className="vampire-1" />
-      <FlyingBat className="vampire-2" />
-      <FlyingBat className="vampire-3" />
-    </div>
-  )
-}
+const RUSH_STEPS = ['Inicia sesión', 'Recarga', 'Pide sin hacer fila']
 
-function SpiderWeb({ className }: { className: string }) {
-  const spokes = 14
-  const rings = 7
-  const lines = Array.from({ length: spokes }, (_, index) => {
-    const angle = (index / spokes) * Math.PI * 2
-    return (
-      <line
-        key={index}
-        x1="0"
-        y1="0"
-        x2={Math.cos(angle) * 100}
-        y2={Math.sin(angle) * 100}
-      />
-    )
-  })
-  const ringsPaths = Array.from({ length: rings }, (_, ring) => {
-    const radius = ((ring + 1) / rings) * 100
-    const points = Array.from({ length: spokes + 1 }, (_, index) => {
-      const angle = (index / spokes) * Math.PI * 2
-      const wobble = radius * (index % 2 === 0 ? 0.9 : 1)
-      return `${Math.cos(angle) * wobble},${Math.sin(angle) * wobble}`
-    })
-    return <polyline key={ring} points={points.join(' ')} />
-  })
-
-  return (
-    <svg className={className} viewBox="-110 -110 220 220">
-      <g fill="none" stroke="currentColor" strokeWidth="1.15" strokeLinejoin="round">
-        {lines}
-        {ringsPaths}
-      </g>
-    </svg>
-  )
-}
-
-function Spider() {
-  return (
-    <svg viewBox="0 0 40 36" className="spider-bug">
-      <ellipse cx="20" cy="22" rx="7" ry="8" fill="#1a1020" />
-      <circle cx="20" cy="12" r="5.5" fill="#1a1020" />
-      <circle cx="17.6" cy="11.2" r="0.9" fill="#ff3b1f" />
-      <circle cx="22.4" cy="11.2" r="0.9" fill="#ff3b1f" />
-      <path d="M13 18 C4 12 1 8 0 4" fill="none" stroke="#1a1020" strokeWidth="1.4" />
-      <path d="M13 22 C3 20 1 18 0 14" fill="none" stroke="#1a1020" strokeWidth="1.4" />
-      <path d="M14 26 C5 30 2 34 1 36" fill="none" stroke="#1a1020" strokeWidth="1.4" />
-      <path d="M27 18 C36 12 39 8 40 4" fill="none" stroke="#1a1020" strokeWidth="1.4" />
-      <path d="M27 22 C37 20 39 18 40 14" fill="none" stroke="#1a1020" strokeWidth="1.4" />
-      <path d="M26 26 C35 30 38 34 39 36" fill="none" stroke="#1a1020" strokeWidth="1.4" />
-    </svg>
-  )
-}
-
-function Bat() {
-  return <img src="/halloween-bat.png" alt="" className="h-full w-full object-contain" />
-}
-
-type BatFlight = {
-  x0: number
-  y0: number
-  x1: number
-  y1: number
-  cx1: number
-  cy1: number
-  cx2: number
-  cy2: number
-  duration: number
-  waves: number
-  amp: number
-}
-
-function curve(t: number, a: number, b: number, c: number, d: number) {
-  const u = 1 - t
-  return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d
-}
-
-function nextFlight(): BatFlight {
-  const width = window.innerWidth
-  const height = window.innerHeight
-  const fromLeft = Math.random() < 0.5
-  const lane = () => height * (0.04 + Math.random() * 0.78)
-  return {
-    x0: fromLeft ? -200 : width + 80,
-    x1: fromLeft ? width + 80 : -200,
-    y0: lane(),
-    y1: lane(),
-    cx1: width * (0.12 + Math.random() * 0.28),
-    cx2: width * (0.48 + Math.random() * 0.35),
-    cy1: lane(),
-    cy2: lane(),
-    duration: 7000 + Math.random() * 9000,
-    waves: 1 + Math.floor(Math.random() * 3),
-    amp: 18 + Math.random() * 46,
-  }
-}
-
-function FlyingBat({ className }: { className: string }) {
-  const ref = useRef<HTMLDivElement>(null)
+function OrderRushPromo({ layout = 'panel' }: { layout?: 'panel' | 'bar' }) {
+  const [step, setStep] = useState(0)
 
   useEffect(() => {
-    const node = ref.current
-    if (!node) {
-      return
-    }
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    if (reduced) {
-      node.style.transform = `translate3d(${window.innerWidth * 0.3}px, ${window.innerHeight * 0.25}px, 0)`
-      return
-    }
-
-    let frame = 0
-    let flight = nextFlight()
-    let start = performance.now() - Math.random() * flight.duration
-
-    const tick = (now: number) => {
-      let t = (now - start) / flight.duration
-      if (t >= 1) {
-        flight = nextFlight()
-        start = now
-        t = 0
-      }
-      const x = curve(t, flight.x0, flight.cx1, flight.cx2, flight.x1)
-      const y =
-        curve(t, flight.y0, flight.cy1, flight.cy2, flight.y1) +
-        Math.sin(t * Math.PI * flight.waves) * flight.amp
-      const tilt = Math.sin(t * Math.PI * flight.waves) * 10
-      node.style.transform = `translate3d(${x}px, ${y}px, 0) rotate(${tilt}deg)`
-      frame = window.requestAnimationFrame(tick)
-    }
-
-    frame = window.requestAnimationFrame(tick)
-    return () => window.cancelAnimationFrame(frame)
+    const id = window.setInterval(() => {
+      setStep((current) => (current + 1) % RUSH_STEPS.length)
+    }, 2200)
+    return () => window.clearInterval(id)
   }, [])
 
-  return (
-    <div ref={ref} className={`vampire ${className}`}>
-      <Bat />
-    </div>
-  )
-}
+  const bar = layout === 'bar'
 
-function AppShareQr() {
   return (
-    <aside className="relative z-10 flex w-fit items-center gap-3 rounded-2xl border border-neutral-200 bg-white px-3 py-2">
-      <QRCodeSVG value={APP_SHARE_URL} size={72} level="M" />
-      <div>
-        <p className="text-xs font-medium uppercase tracking-[0.16em] text-app-accent">
-          Pide aquí
-        </p>
-        <p className="text-sm text-neutral-600">Escanea y abre la app</p>
-      </div>
-    </aside>
+    <a
+      href={QR_OPEN_URL}
+      className={`beer-promo relative z-10 flex min-w-0 items-center text-white ${
+        bar
+          ? 'gap-[2vw] px-[2vw] py-[1.2vh]'
+          : 'shrink-0 gap-[2.4vw] rounded-[2rem] px-[2.2vw] py-[1.8vh]'
+      }`}
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block text-[clamp(0.9rem,1.45vw,1.7rem)] font-semibold uppercase tracking-[0.22em] text-[#5ee0b5]">
+          Cupos limitados
+        </span>
+        <span
+          className={`mt-[0.4vh] block font-extrabold uppercase leading-[0.92] tracking-tight ${
+            bar
+              ? 'text-[clamp(1.8rem,3.4vw,4rem)]'
+              : 'text-[clamp(2.6rem,4.8vw,6.25rem)]'
+          }`}
+        >
+          ¿Quieres pedir birra <span className="beer-glow text-[#5ee0b5]">más rápido?</span>
+        </span>
+        <span
+          className={`mt-[0.6vh] block text-white/80 ${
+            bar
+              ? 'text-[clamp(1.05rem,1.8vw,2rem)]'
+              : 'text-[clamp(1.35rem,2.4vw,2.75rem)]'
+          }`}
+        >
+          Acércate a la barra para más información
+        </span>
+        <span className="mt-[1vh] flex flex-wrap items-center gap-[0.6vw]" aria-live="polite">
+          {RUSH_STEPS.map((label, index) => (
+            <span
+              key={label}
+              className={`rounded-full px-[0.9vw] py-[0.55vh] text-[clamp(1rem,1.7vw,1.9rem)] font-semibold uppercase tracking-wide ${
+                index === step ? 'bg-[#5ee0b5] text-neutral-950' : 'bg-white/10 text-white/55'
+              }`}
+            >
+              {index + 1}. {label}
+            </span>
+          ))}
+        </span>
+      </span>
+      <span className="beer-qr shrink-0">
+        <span className="beer-ring" aria-hidden />
+        <span className="beer-ring beer-ring-late" aria-hidden />
+        <span className="relative rounded-2xl bg-white p-[0.45vw]">
+          <QRCodeSVG
+            value={QR_OPEN_URL}
+            size={512}
+            level="M"
+            bgColor="#ffffff"
+            fgColor="#171717"
+            style={{
+              width: bar ? 'min(20vh, 18vw)' : 'min(28vh, 22vw)',
+              height: 'auto',
+            }}
+          />
+        </span>
+        <span className="beer-bob mt-[0.6vh] block text-center text-[clamp(0.85rem,1.4vw,1.55rem)] font-bold uppercase tracking-[0.18em] text-[#5ee0b5]">
+          Escanea
+        </span>
+      </span>
+    </a>
   )
 }
 
 function BoardColumn({
   title,
+  hint,
+  empty,
   orders,
   tone,
 }: {
   title: string
+  hint: string
+  empty: string
   orders: EventBoardOrder[]
   tone: 'muted' | 'ready'
 }) {
   return (
-    <section className="event-column relative z-10 min-h-0 min-w-0 overflow-x-hidden overflow-y-auto">
+    <section className="event-column relative z-10 min-h-0 min-w-0 overflow-x-hidden overflow-y-auto border-t border-neutral-200 pt-[1vh]">
       <h2
-        className={`mb-4 text-2xl font-semibold 2xl:text-4xl ${
-          tone === 'ready' ? 'text-app-accent' : 'text-neutral-700'
+        className={`text-[clamp(2.1rem,3.8vw,4.5rem)] font-semibold leading-none tracking-tight ${
+          tone === 'ready' ? 'text-app-accent' : 'text-neutral-950'
         }`}
       >
         {title}
       </h2>
+      <p className="mb-[1.2vh] mt-[0.5vh] text-[clamp(1rem,1.6vw,1.85rem)] text-neutral-500">{hint}</p>
       {orders.length === 0 ? (
-        <p className="text-neutral-400 2xl:text-xl">Nada por ahora</p>
+        <p className="text-[clamp(1.25rem,2vw,2.25rem)] text-neutral-400">{empty}</p>
       ) : (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+        <div className="grid grid-cols-2 gap-[1vw]">
           {orders.map((order) => (
             <div
               key={`${order.status}-${order.orderNumber}-${order.createdAt}`}
-              className={`relative z-10 rounded-3xl border px-3 py-5 text-center sm:px-4 sm:py-6 ${
+              className={`relative z-10 rounded-3xl border px-[0.6vw] py-[1.4vh] text-center ${
                 tone === 'ready'
-                  ? 'border-app-accent/30 bg-[#e7f6ef]'
-                  : 'border-neutral-200 bg-white'
+                  ? 'border-app-accent/40 bg-[#f4fbf8]'
+                  : 'border-neutral-200 bg-neutral-50'
               }`}
             >
-              <p className="text-4xl font-semibold tracking-tight tabular-nums sm:text-5xl 2xl:text-6xl">
+              <p className="text-[clamp(5rem,11vh,11rem)] font-semibold leading-none tracking-tight tabular-nums">
                 #{order.orderNumber}
-              </p>
-              <p className="mt-2 truncate text-sm text-neutral-500 2xl:text-base">
-                {order.pickupLabel}
               </p>
             </div>
           ))}

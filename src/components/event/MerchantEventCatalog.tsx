@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Networks } from '@stellar/stellar-sdk'
 import { ErrorModal } from '@/components/feedback/ErrorModal'
+import { LoadingHint } from '@/components/feedback/LoadingHint'
 import { fieldClass } from '@/components/auth/AuthLayout'
 import { readableError } from '@/lib/auth/readableError'
 import {
@@ -20,7 +21,8 @@ import {
 import { cutoutProductImage } from '@/lib/events/cutoutProductImage'
 import { formatStockLabel, stockCountClass } from '@/lib/events/stock'
 import { stellarConfig } from '@/lib/stellar/config'
-import { formatAmount } from '@/lib/stellar/useAccountBalances'
+import { catalogCrc, crcToUsdc, formatCrc, formatUsdc, usdcEventEnabled } from '@/lib/fx/eventRate'
+import { EventMoney, EventRateNote } from './EventMoney'
 import type { EventProduct, EventProductPromo, EventSettings } from '@/types/event'
 
 type ProductDraft = {
@@ -98,6 +100,7 @@ export function MerchantEventCatalog({
   onSettingsSaved?: () => void
 }) {
   const [settings, setSettings] = useState<EventSettings | null>(null)
+  const [ready, setReady] = useState(false)
   const [products, setProducts] = useState<EventProduct[]>([])
   const [title, setTitle] = useState('')
   const [pickupLabel, setPickupLabel] = useState('Barra')
@@ -141,11 +144,18 @@ export function MerchantEventCatalog({
 
   useEffect(() => {
     let cancelled = false
-    void reload().catch((err) => {
-      if (!cancelled) {
-        setError(readableError(err))
-      }
-    })
+    setReady(false)
+    void reload()
+      .catch((err) => {
+        if (!cancelled) {
+          setError(readableError(err))
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setReady(true)
+        }
+      })
     const id = window.setInterval(() => {
       if (asAdmin) {
         void fetchAdminEventDetail(merchantId)
@@ -309,6 +319,15 @@ export function MerchantEventCatalog({
     typeof window !== 'undefined'
       ? `${window.location.origin}/event/display/${merchantId}`
       : `/event/display/${merchantId}`
+
+  if (!ready) {
+    return (
+      <div className="space-y-4">
+        <LoadingHint label="Cargando la carta…" />
+        <ErrorModal message={error} onClose={() => setError(null)} />
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-5">
@@ -522,8 +541,9 @@ export function MerchantEventCatalog({
                       ) : null}
                       <h3 className="font-medium">{product.name}</h3>
                       <p className="text-sm text-white/80">
-                        {formatAmount(product.price)} {product.asset}
+                        <EventMoney amount={product.price} asset={product.asset} />
                       </p>
+                      <EventRateNote className="mt-1" />
                       {product.promo ? (
                         <p className="text-xs text-app-accent">{product.promo.label}</p>
                       ) : null}
@@ -654,6 +674,13 @@ function ProductFields({
             value={draft.price}
             onChange={(e) => patch({ price: e.target.value })}
           />
+          {usdcEventEnabled() && Number(draft.price) > 0 ? (
+            <span className="text-xs text-app-muted">
+              1.5 sigue siendo ₡1,500. Esta noche:{' '}
+              {formatCrc(catalogCrc(draft.price, draft.asset))} ={' '}
+              {formatUsdc(crcToUsdc(catalogCrc(draft.price, draft.asset)))} USDC
+            </span>
+          ) : null}
         </label>
         <label className="grid gap-1 text-sm">
           Cantidad

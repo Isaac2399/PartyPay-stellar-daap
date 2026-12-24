@@ -3,6 +3,7 @@ import { ErrorModal } from '@/components/feedback/ErrorModal'
 import { fetchCashRefunds, markRefundPaid, type CashRefund } from '@/lib/cash/api'
 import { readableError } from '@/lib/auth/readableError'
 import { formatAmount } from '@/lib/stellar/useAccountBalances'
+import { creditedTokenCode } from '@/lib/fx/eventRate'
 
 export function SinpeRefundQueue() {
   const [refunds, setRefunds] = useState<CashRefund[]>([])
@@ -31,8 +32,8 @@ export function SinpeRefundQueue() {
     <section className="space-y-2">
       <h2 className="text-sm font-semibold">Reembolsos SINPE por enviar</h2>
       <p className="text-sm text-app-muted">
-        El cliente ya devolvió los ROJOS. Envía el SINPE Móvil al teléfono que dejó
-        y marca el reembolso.
+        El cliente ya devolvió el saldo. Envía el SINPE Móvil al teléfono que dejó
+        y marca el reembolso. El monto en colones usa el tipo de cambio de la recarga.
       </p>
       {pending.length === 0 ? (
         <p className="rounded-[24px] bg-app-card px-4 py-6 text-center text-sm text-app-muted">
@@ -52,7 +53,7 @@ export function SinpeRefundQueue() {
               ₡{row.crcAmount.toLocaleString('es-CR')}
             </p>
             <p className="text-sm text-white/80">
-              {formatAmount(row.rojos)} ROJOS · {row.email}
+              {formatAmount(row.rojos)} {creditedTokenCode(row.crcAmount, Number(row.rojos))} · {row.email}
             </p>
             <button
               type="button"

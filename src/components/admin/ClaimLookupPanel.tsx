@@ -1,8 +1,10 @@
 import { useState } from 'react'
+import { LoadingHint } from '@/components/feedback/LoadingHint'
 import { ErrorModal } from '@/components/feedback/ErrorModal'
 import { lookupSinpeClaim, type SinpeLookup } from '@/lib/sinpe/api'
 import { readableError } from '@/lib/auth/readableError'
 import { shortenPublicKey } from '@/lib/userDisplay'
+import { creditedTokenCode } from '@/lib/fx/eventRate'
 
 export function ClaimLookupPanel() {
   const [referenceId, setReferenceId] = useState('')
@@ -37,7 +39,7 @@ export function ClaimLookupPanel() {
         <input
           value={referenceId}
           onChange={(event) => setReferenceId(event.target.value)}
-          placeholder="Comprobante o texto del SMS"
+          placeholder="Comprobante o texto del correo"
           className="min-w-0 flex-1 rounded-2xl bg-app-chip px-3 py-2 text-sm outline-none"
         />
         <button
@@ -47,7 +49,7 @@ export function ClaimLookupPanel() {
           Buscar
         </button>
       </form>
-      {loading ? <p className="text-sm text-app-muted">Buscando…</p> : null}
+      {loading ? <LoadingHint label="Buscando…" /> : null}
       {error ? <ErrorModal message={error} onClose={() => setError(null)} /> : null}
       {result ? (
         <div className="space-y-2">
@@ -83,7 +85,13 @@ export function ClaimLookupPanel() {
             <div className="rounded-[24px] bg-app-card p-4 text-sm">
               <p className="font-semibold">Transacción {result.transaction.status}</p>
               <p className="mt-1 text-app-muted">
-                {result.transaction.calculatedRojos} ROJOS
+                {result.transaction.calculatedRojos}{' '}
+                {result.transaction.crcAmount
+                  ? creditedTokenCode(
+                      result.transaction.crcAmount,
+                      result.transaction.calculatedRojos,
+                    )
+                  : 'ROJOS'}
               </p>
               {result.transaction.stellarHash ? (
                 <p className="mt-1 break-all font-mono text-[11px] text-white/70">
@@ -102,7 +110,8 @@ export function ClaimLookupPanel() {
               </p>
               <p className="mt-1 text-app-muted">
                 ₡{result.deposit.crcAmount.toLocaleString('es-CR')} →{' '}
-                {result.deposit.calculatedRojos} ROJOS
+                {result.deposit.calculatedRojos}{' '}
+                {creditedTokenCode(result.deposit.crcAmount, result.deposit.calculatedRojos)}
               </p>
               <p className="mt-1 break-all text-xs">
                 Nota: {result.deposit.comment || '—'}
@@ -118,6 +127,20 @@ export function ClaimLookupPanel() {
                 <p className="mt-2 max-h-28 overflow-y-auto break-all text-[11px] text-white/55">
                   {result.deposit.rawMessage}
                 </p>
+              ) : null}
+              {result.claimReceiptImage || result.deposit.claimReceiptImage ? (
+                <a
+                  href={result.claimReceiptImage ?? result.deposit.claimReceiptImage}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-3 block"
+                >
+                  <img
+                    src={result.claimReceiptImage ?? result.deposit.claimReceiptImage}
+                    alt="Comprobante enviado con el reclamo"
+                    className="max-h-64 w-full rounded-2xl object-contain bg-black/30"
+                  />
+                </a>
               ) : null}
             </div>
           ) : null}

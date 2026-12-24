@@ -50,7 +50,7 @@ const CREDENTIAL_KEYS = new Set([
 
 const PART_ARRAY_KEYS = ['parts', 'pdus', 'messages', 'smsParts', 'fragments']
 
-/** Claves que SMS Forwarder manda en el cuerpo, no siempre en el header. */
+/** Claves de autorización que pueden venir en el cuerpo, no solo en el header. */
 export function webhookSecretsFromBody(body: Record<string, unknown>): string[] {
   const found: string[] = []
   collectSecrets(body, found, 0)

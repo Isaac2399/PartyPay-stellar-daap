@@ -5,7 +5,7 @@ import { ErrorModal } from '@/components/feedback/ErrorModal'
 import { fieldClass } from '@/components/auth/AuthLayout'
 import {
   fetchStaffSendSource,
-  sendStaffTransfer,
+  topUpAccount,
   type StaffSendSource,
 } from '@/lib/admin/api'
 import { readableError } from '@/lib/auth/readableError'
@@ -23,12 +23,17 @@ const ASSETS = [
   { value: 'USD', label: 'USD' },
 ] as const
 
-export function StaffSendPanel() {
+export function StaffSendPanel({
+  preset,
+}: {
+  preset?: { email: string; publicKey: string } | null
+}) {
   const [source, setSource] = useState<StaffSendSource | null>(null)
   const [sourceError, setSourceError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [users, setUsers] = useState<AssignableUser[]>([])
-  const [destination, setDestination] = useState('')
+  const [email, setEmail] = useState(preset?.email ?? '')
+  const [destination, setDestination] = useState(preset?.publicKey ?? '')
   const [amount, setAmount] = useState('')
   const [asset, setAsset] = useState<string>(ASSETS[0].value)
   const [memo, setMemo] = useState('')
@@ -44,6 +49,16 @@ export function StaffSendPanel() {
   const [submitting, setSubmitting] = useState(false)
   const balances = useAccountBalances(source?.publicKey ?? '')
   const sendingRojos = asset === stellarConfig.loyalty.code
+
+  useEffect(() => {
+    if (!preset) {
+      return
+    }
+    setEmail(preset.email)
+    setDestination(preset.publicKey)
+    setHash(null)
+    setError(null)
+  }, [preset])
 
   useEffect(() => {
     let cancelled = false
@@ -128,7 +143,12 @@ export function StaffSendPanel() {
     setReferenceMarked(false)
     setWarning(null)
     const dest = destination.trim()
-    if (!StrKey.isValidEd25519PublicKey(dest)) {
+    const accountEmail = email.trim()
+    if (!accountEmail && !dest) {
+      setError('Indica el email o la public key de la cuenta')
+      return
+    }
+    if (dest && !StrKey.isValidEd25519PublicKey(dest)) {
       setError('La public key de destino no es válida')
       return
     }
@@ -138,7 +158,8 @@ export function StaffSendPanel() {
     }
     setSubmitting(true)
     try {
-      const result = await sendStaffTransfer({
+      const result = await topUpAccount({
+        email: accountEmail,
         destination: dest,
         amount,
         asset,
@@ -171,9 +192,10 @@ export function StaffSendPanel() {
   return (
     <section className="space-y-4 rounded-[24px] bg-app-card p-4">
       <div>
-        <h2 className="text-sm font-semibold">Enviar a otra cuenta</h2>
+        <h2 className="text-sm font-semibold">Recargar cuenta</h2>
         <p className="mt-1 text-sm text-app-muted">
-          {source?.label ?? 'Esta cuenta'} puede enviar {stellarConfig.loyalty.code}, XLM y USD.
+          {source?.label ?? 'El super admin'} acredita {stellarConfig.loyalty.code}, XLM y USD.
+          Busca por email o pega la public key. Si pones ambos, tienen que ser de la misma cuenta.
         </p>
         {source ? (
           <p className="mt-1 break-all font-mono text-[11px] text-app-muted">
@@ -217,7 +239,10 @@ export function StaffSendPanel() {
               <li key={user.id}>
                 <button
                   type="button"
-                  onClick={() => setDestination(user.publicKey)}
+                  onClick={() => {
+                    setEmail(user.email)
+                    setDestination(user.publicKey)
+                  }}
                   className={`w-full rounded-2xl px-3 py-2 text-left text-sm ${
                     destination === user.publicKey ? 'bg-app-accent/20' : 'bg-app-chip'
                   }`}
@@ -247,6 +272,17 @@ export function StaffSendPanel() {
 
       <form className="grid gap-3" onSubmit={(event) => void onSubmit(event)}>
         <label className="grid gap-1.5 text-sm font-medium text-white/80">
+          Email de la cuenta
+          <input
+            className={fieldClass}
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="ana@correo.com"
+            autoComplete="off"
+          />
+        </label>
+        <label className="grid gap-1.5 text-sm font-medium text-white/80">
           Public key destino
           <input
             className={`${fieldClass} font-mono`}
@@ -254,7 +290,6 @@ export function StaffSendPanel() {
             onChange={(event) => setDestination(event.target.value)}
             placeholder="G..."
             autoComplete="off"
-            required
           />
         </label>
         <label className="grid gap-1.5 text-sm font-medium text-white/80">
@@ -308,7 +343,7 @@ export function StaffSendPanel() {
             />
             <span className="text-xs font-normal text-app-muted">
               Si lo ponés, ese comprobante queda marcado como ya otorgado aunque
-              no haya llegado reclamo ni SMS, y no se acredita otra vez
+              no haya llegado reclamo ni correo, y no se acredita otra vez
               automático.
             </span>
             {referenceSuggestion ? (
@@ -325,7 +360,7 @@ export function StaffSendPanel() {
           className="inline-flex items-center justify-center gap-2 rounded-2xl bg-app-accent py-3 text-sm font-medium text-white disabled:opacity-60"
         >
           <Send className="h-4 w-4" />
-          {submitting ? 'Enviando…' : 'Enviar'}
+          {submitting ? 'Recargando…' : 'Recargar'}
         </button>
       </form>
 
@@ -336,7 +371,7 @@ export function StaffSendPanel() {
       {hash ? (
         <div className="space-y-1 text-sm text-green-400">
           <p className="break-all">
-            Enviado {sentAsset}. Hash: {hash}
+            Recargado {sentAsset}. Hash: {hash}
           </p>
           {referenceMarked ? (
             <p>
@@ -349,11 +384,28 @@ export function StaffSendPanel() {
   )
 }
 
+function formatChipAmount(value: string): string {
+  const numeric = Number(value)
+  if (!Number.isFinite(numeric)) {
+    return value
+  }
+  const digits = Math.abs(numeric) >= 100_000 ? 2 : 4
+  return new Intl.NumberFormat('es-MX', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: digits,
+  }).format(numeric)
+}
+
 function BalanceChip({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0 rounded-2xl bg-app-chip px-2.5 py-2 sm:px-3">
       <p className="truncate text-[11px] text-app-muted">{label}</p>
-      <p className="break-all text-sm font-semibold tabular-nums">{formatAmount(value)}</p>
+      <p
+        className="truncate text-xs font-semibold tracking-tight tabular-nums min-[430px]:text-[13px]"
+        title={formatAmount(value)}
+      >
+        {formatChipAmount(value)}
+      </p>
     </div>
   )
 }

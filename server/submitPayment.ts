@@ -21,6 +21,7 @@ import {
   networkPassphrase,
   usdcAssetFromEnv,
 } from './provisionAccount.js'
+import { pickTreasuryCandidate } from './treasuryPick.js'
 
 export async function creditFromTreasury(input: {
   destination: string
@@ -34,8 +35,8 @@ export async function creditFromTreasury(input: {
   if (!/^\d+(\.\d{1,7})?$/.test(input.amount) || Number(input.amount) <= 0) {
     throw new AuthError('El monto no es válido', 400)
   }
-  const sourceSecret = treasurySecret()
   const server = new Horizon.Server(horizonUrl())
+  const sourceSecret = await sourceSecretForAsset(server, input.asset, input.amount)
   const passphrase = networkPassphrase()
   const sponsor = sponsorKeypair()
   const baseFee = String(await server.fetchBaseFee())
@@ -125,14 +126,16 @@ export async function submitStaffTransfer(input: {
       403,
     )
   }
+  const server = new Horizon.Server(horizonUrl())
   const sourceSecret =
-    input.role === 'sinpe_ops' ? treasurySecret() : loyaltyTreasurySecret()
+    input.role === 'sinpe_ops'
+      ? await sourceSecretForAsset(server, asset, input.amount)
+      : loyaltyTreasurySecret()
   const source = Keypair.fromSecret(sourceSecret)
   if (source.publicKey() === input.destination) {
     throw new AuthError('No puedes enviarte a la misma cuenta', 400)
   }
 
-  const server = new Horizon.Server(horizonUrl())
   const payment = await submitHorizonPayment({
     server,
     passphrase: networkPassphrase(),
@@ -186,6 +189,64 @@ function readSecret(name: string): string | null {
     return null
   }
   return secret
+}
+
+export function sinpeTreasuryPublicKey(): string {
+  return Keypair.fromSecret(treasurySecret()).publicKey()
+}
+
+const USDC_SOURCE_ENV = [
+  'ROJOS_DISTRIBUTOR_SECRET_KEY',
+  'SINPE_TREASURY_SECRET_KEY',
+  'SUPER_ADMIN_SECRET_KEY',
+  'SPONSOR_SECRET_KEY',
+] as const
+
+/** USDC sale de la cuenta que cubre el monto. ROJOS sigue en la tesorería SINPE. */
+async function sourceSecretForAsset(
+  server: Horizon.Server,
+  asset: Asset,
+  amount: string,
+): Promise<string> {
+  if (!sameAsset(asset, usdcAssetFromEnv())) {
+    return treasurySecret()
+  }
+  const seen = new Set<string>()
+  const candidates: Array<{ secret: string; available: number }> = []
+  for (const name of USDC_SOURCE_ENV) {
+    const secret = readSecret(name)
+    if (!secret) {
+      continue
+    }
+    const publicKey = Keypair.fromSecret(secret).publicKey()
+    if (seen.has(publicKey)) {
+      continue
+    }
+    seen.add(publicKey)
+    let available = 0
+    try {
+      const account = await server.loadAccount(publicKey)
+      available = Number(loyaltyBalance(account, asset))
+    } catch {
+      available = 0
+    }
+    candidates.push({ secret, available })
+  }
+  const picked = pickTreasuryCandidate(candidates, Number(amount))
+  if (!picked) {
+    throw new AuthError(
+      'La tesorería no tiene USDC suficientes para acreditar esta recarga.',
+      503,
+    )
+  }
+  return picked.secret
+}
+
+function sameAsset(left: Asset, right: Asset): boolean {
+  if (left.isNative() || right.isNative()) {
+    return left.isNative() && right.isNative()
+  }
+  return left.getCode() === right.getCode() && left.getIssuer() === right.getIssuer()
 }
 
 function treasurySecret(): string {

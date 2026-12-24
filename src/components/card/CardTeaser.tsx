@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ChevronRight, CreditCard } from 'lucide-react'
+import { LoadingHint } from '@/components/feedback/LoadingHint'
 import { Link } from 'react-router-dom'
 import { fetchMyCard } from '@/lib/cards/api'
 import type { PublicCard } from '@/lib/cards/types'
@@ -38,13 +39,15 @@ export function CardTeaser() {
       </div>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold">Tarjeta Visa virtual</p>
-        <p className="mt-0.5 text-xs text-app-muted">
-          {card === undefined
-            ? 'Cargando…'
-            : last4
+        {card === undefined ? (
+          <LoadingHint className="mt-0.5 text-xs" label="Cargando tarjeta…" />
+        ) : (
+          <p className="mt-0.5 text-xs text-app-muted">
+            {last4
               ? `•••• ${last4}${frozen ? ' · congelada' : ''}`
               : 'Emite una Visa ligada a tu wallet'}
-        </p>
+          </p>
+        )}
       </div>
       <ChevronRight className="h-4 w-4 text-white/40" />
     </Link>

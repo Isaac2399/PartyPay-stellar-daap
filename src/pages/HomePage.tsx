@@ -10,6 +10,7 @@ import { CreateInvoiceQR } from '@/components/merchant/CreateInvoiceQR'
 import { ScanAndPay } from '@/components/customer/ScanAndPay'
 import { SendByPublicKey } from '@/components/customer/SendByPublicKey'
 import { ArrowUpRight, GlassWater } from 'lucide-react'
+import { HomeScreenNotifications } from '@/components/pwa/HomeScreenNotifications'
 import { RefundSheet } from '@/components/dashboard/RefundSheet'
 import { useAuth } from '@/lib/auth/AuthContext'
 import { stellarConfig } from '@/lib/stellar/config'
@@ -19,7 +20,12 @@ import { fetchFrozenRate } from '@/lib/events/api'
 
 export default function HomePage() {
   const { user } = useAuth()
-  const { balances, error, reload } = useAccountBalances(user?.publicKey ?? '')
+  const {
+    balances,
+    error,
+    loading: balancesLoading,
+    reload,
+  } = useAccountBalances(user?.publicKey ?? '')
   const activity = useRecentActivity(user?.publicKey ?? '')
   const [sendOpen, setSendOpen] = useState(false)
   const [payOpen, setPayOpen] = useState(false)
@@ -65,20 +71,18 @@ export default function HomePage() {
   if (isCustomer) {
     return (
       <div className="min-w-0 space-y-6">
+        <HomeScreenNotifications />
         <div className="grid min-w-0 gap-6 xl:grid-cols-2 xl:items-start xl:gap-8">
         <DashboardHero
           user={user}
           balances={balances}
           error={error}
+          balancesLoading={balancesLoading}
           loyaltyOnly
           usdcFirst
           crcPerUsd={crcPerUsd}
           onScan={() => setPayOpen(true)}
           onSend={() => undefined}
-          onDepositCompleted={(tx) => {
-            void reload()
-            void activity.reloadAfterDeposit(tx)
-          }}
           onRojosCredited={() => {
             void reload()
             void activity.reload()
@@ -95,7 +99,7 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={() => setRefundOpen(true)}
-                className={`${customerActionClass} bg-app-card text-white`}
+                className={`${customerActionClass} bg-app-card text-white min-[430px]:col-span-2`}
               >
                 <ArrowUpRight className="h-7 w-7 shrink-0" />
                 Reembolsar por SINPE
@@ -161,21 +165,18 @@ export default function HomePage() {
           user={user}
           balances={balances}
           error={error}
+          balancesLoading={balancesLoading}
           onScan={() =>
             scanRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
           }
           onSend={() => setSendOpen(true)}
-          onDepositCompleted={(tx) => {
-            void reload()
-            void activity.reloadAfterDeposit(tx)
-          }}
           onRojosCredited={() => {
             void reload()
             void activity.reload()
           }}
         />
 
-        <AccountStrip balances={balances} />
+        <AccountStrip balances={balances} loading={balancesLoading} />
 
         <Link to="/event" className="block rounded-[24px] bg-app-card p-5">
           <p className="text-xs font-medium uppercase tracking-wide text-app-accent">

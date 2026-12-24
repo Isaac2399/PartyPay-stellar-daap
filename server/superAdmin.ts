@@ -7,6 +7,7 @@ import {
 } from './auth.js'
 import { loadStore } from './userStore.js'
 import { horizonUrl, loyaltyAssetFromEnv, usdcAssetFromEnv } from './provisionAccount.js'
+import { loadPilotLedger, type PilotLedger } from './db/pilot.js'
 import { loadRwaStore, type RwaStore } from './rwaStore.js'
 
 export type AdminPayment = {
@@ -49,6 +50,7 @@ export type AdminOverview = {
   customers: AdminCustomerRow[]
   merchantSalesTotal: TokenTotals
   finance: AdminFinance
+  pilot: PilotLedger
 }
 
 export type AdminMonthPoint = {
@@ -173,8 +175,11 @@ export async function getAdminOverview(): Promise<AdminOverview> {
     (user) => user.role === 'customer' && !isSuperAdminRecord(user),
   )
 
-  const merchantRows = await mapPool(merchants, 4, loadMerchantRow)
-  const customerRows = await mapPool(customers, 4, loadCustomerRow)
+  const [merchantRows, customerRows, pilot] = await Promise.all([
+    mapPool(merchants, 4, loadMerchantRow),
+    mapPool(customers, 4, loadCustomerRow),
+    loadPilotLedger(),
+  ])
 
   const merchantSalesTotal = emptySales()
   for (const row of merchantRows) {
@@ -190,6 +195,7 @@ export async function getAdminOverview(): Promise<AdminOverview> {
     customers: customerRows.sort((a, b) => a.email.localeCompare(b.email)),
     merchantSalesTotal,
     finance,
+    pilot,
   }
 }
 

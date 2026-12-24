@@ -1,4 +1,5 @@
 import { AuthApiError } from '@/lib/auth/api'
+import { isIos, isStandalone } from '@/lib/pwa/homeScreen'
 
 const NOTIFIED_READY_KEY = 'stellarpay:notified-ready-orders'
 
@@ -33,12 +34,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 /** Registra el SW, pide permiso y guarda la suscripción Web Push del cliente. */
-export async function enableOrderReadyPush(): Promise<'subscribed' | 'denied' | 'unsupported' | 'skipped'> {
+export async function enableOrderReadyPush(): Promise<
+  'subscribed' | 'denied' | 'unsupported' | 'skipped' | 'needs-install'
+> {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) {
     return 'unsupported'
   }
   if (!window.isSecureContext) {
     return 'unsupported'
+  }
+  if (isIos() && !isStandalone()) {
+    return 'needs-install'
   }
 
   const vapid = await request<VapidResponse>('/api/events/push-vapid')

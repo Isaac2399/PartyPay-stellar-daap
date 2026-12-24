@@ -8,6 +8,10 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim())
 })
 
+self.addEventListener('fetch', () => {
+  // Sin caché. El handler hace falta para poder agregar la app al inicio.
+})
+
 self.addEventListener('push', (event) => {
   let data = {
     title: 'Orden lista',

@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ErrorModal } from '@/components/feedback/ErrorModal'
-import { CreditCard, LoaderCircle } from 'lucide-react'
+import { CreditCard } from 'lucide-react'
+import { LoadingHint } from '@/components/feedback/LoadingHint'
 import { CardControls } from '@/components/card/CardControls'
-import { CardDepositModal } from '@/components/card/CardDepositModal'
 import { CardTransactions } from '@/components/card/CardTransactions'
 import { PosSimulator } from '@/components/card/PosSimulator'
 import { VirtualCard } from '@/components/card/VirtualCard'
 import { WalletSheet } from '@/components/card/WalletSheet'
-import { hasUsdcTrustline } from '@/lib/stellar/getBalances'
 import {
   fetchCard,
   fetchCardTransactions,
@@ -43,7 +42,6 @@ export default function CardPage() {
   const [revealed, setRevealed] = useState<SecureCardDetails | null>(null)
   const [revealing, setRevealing] = useState(false)
   const [walletOpen, setWalletOpen] = useState(false)
-  const [depositOpen, setDepositOpen] = useState(false)
 
   const loadCard = useCallback(async () => {
     const next = await fetchMyCard()
@@ -165,12 +163,7 @@ export default function CardPage() {
 
       {error ? <ErrorModal message={error} onClose={() => setError(null)} /> : null}
 
-      {loading ? (
-        <p className="flex items-center gap-2 text-sm text-app-muted">
-          <LoaderCircle className="h-4 w-4 animate-spin" />
-          Cargando tarjeta…
-        </p>
-      ) : null}
+      {loading ? <LoadingHint label="Cargando tarjeta…" /> : null}
 
       {!loading && !card ? (
         <section className="rounded-[24px] bg-app-card p-5">
@@ -224,7 +217,6 @@ export default function CardPage() {
               busy={busy}
               onToggleFreeze={() => void onToggleFreeze()}
               onAddToWallet={() => setWalletOpen(true)}
-              onDepositUsdc={() => setDepositOpen(true)}
             />
           </div>
 
@@ -244,16 +236,6 @@ export default function CardPage() {
       ) : null}
 
       {walletOpen ? <WalletSheet onClose={() => setWalletOpen(false)} /> : null}
-      {depositOpen ? (
-        <CardDepositModal
-          hasUsdcTrustline={hasUsdcTrustline(balances)}
-          onClose={() => setDepositOpen(false)}
-          onDepositCompleted={(tx) => {
-            void reload()
-            void activity.reloadAfterDeposit(tx)
-          }}
-        />
-      ) : null}
     </div>
   )
 }

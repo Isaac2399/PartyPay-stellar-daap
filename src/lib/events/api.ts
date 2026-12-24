@@ -43,6 +43,25 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body
 }
 
+export async function claimQrScan(scanId: string): Promise<boolean> {
+  const result = await request<{ ok: boolean }>('/api/events/qr-claim', {
+    method: 'POST',
+    body: JSON.stringify({ scanId }),
+  })
+  return result.ok
+}
+
+export async function fetchQrScans() {
+  return request<{
+    scans: Array<{
+      id: string
+      createdAt: string
+      device: string
+      email: string | null
+    }>
+  }>('/api/events/qr-log')
+}
+
 export async function fetchEventVenues() {
   return request<{ venues: EventVenue[] }>('/api/events/venues')
 }

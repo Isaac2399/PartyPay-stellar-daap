@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
   ensureUserLoyaltyTrustline,
+  ensureUserUsdcTrustline,
   ensureUserSinpeCode,
   findUserById,
   findUserByPublicKey,
@@ -20,11 +21,19 @@ import {
   remainingSinpeCodeMs,
   SINPE_CODE_TTL_MS,
   sinpeAllowedSenders,
+  sinpeDestinationMatches,
   sinpeReceivePhone,
 } from './code.js'
 import { AuthError } from '../errors.js'
-import { creditLoyaltyFromTreasury } from '../submitPayment.js'
-import { calculateRojos, CRC_PER_ROJO, formatRojosAmount, roundRojos } from './convert.js'
+import { creditFromTreasury, creditLoyaltyFromTreasury } from '../submitPayment.js'
+import { usdcAssetFromEnv } from '../provisionAccount.js'
+import { calculateRojos, formatRojosAmount, roundRojos } from './convert.js'
+import {
+  eventTokenCode,
+  formatCrc,
+  tokenAmountToCrc,
+  usdcEventEnabled,
+} from '../../src/lib/fx/eventRate.js'
 import {
   amountFromBankText,
   autoCreditDecision,
@@ -48,9 +57,11 @@ import {
   revertUnderpaidSinpe,
   isPendingDepositStatus,
   issueSinpeCodeForUser,
+  latestClaimReceipts,
   listActiveCodeCodes,
   listUnassignedDeposits,
   listSinpeForUser,
+  saveClaimReceipt,
   upsertSinpeTransaction,
   upsertUnassignedDeposit,
 } from './store.js'
@@ -147,11 +158,17 @@ export async function processSinpeSmsWebhook(
   options?: { trustedSender?: boolean; manualOnly?: boolean },
 ) {
   const sender = resolveSender(payload.sender, payload.message)
-  const senderGate = options?.manualOnly
-    ? 'Correo recibido completo, pero el remitente no está autorizado para acreditar solo. Quedó en la mesa SINPE.'
-    : options?.trustedSender
-      ? undefined
-      : assertAllowedSender(payload.sender, sender)
+  const wrongPhone =
+    !options?.manualOnly && !sinpeDestinationMatches(payload.message)
+      ? `Este SINPE no es el celular de esta noche (${formatSinpePhone(sinpeReceivePhone())}). No se acredita solo.`
+      : undefined
+  const senderGate =
+    wrongPhone ??
+    (options?.manualOnly
+      ? 'El correo llegó sin lo necesario para acreditar solo (monto, código sc…ts y el celular 7009-5505). Quedó en la mesa SINPE.'
+      : options?.trustedSender
+        ? undefined
+        : assertAllowedSender(payload.sender, sender))
   if (senderGate) {
     const now = new Date().toISOString()
     const codes = extractSinpeCodes(payload.message)
@@ -228,7 +245,7 @@ export async function processSinpeSmsWebhook(
     return {
       status: 'pending_manual_match' as const,
       deposit,
-      error: 'SMS no reconocido',
+      error: 'Comprobante no reconocido',
     }
   }
 
@@ -269,7 +286,8 @@ export async function processSinpeSmsWebhook(
     !existing.transaction &&
     !bankAmountReplaces(existing.deposit?.crcAmount ?? 0, parsed.crcAmount) &&
     !isRicherSms(payload.message, existing.deposit?.rawMessage ?? '') &&
-    !parkedForUntrustedSender(existing.deposit)
+    !parkedForUntrustedSender(existing.deposit) &&
+    !options?.trustedSender
   ) {
     return { status: 'duplicate_ignored' as const, reason: 'same_sms' }
   }
@@ -438,7 +456,7 @@ export async function assignUnassignedDeposit(input: {
     if (rojosOverride != null && Number.isFinite(rojosOverride) && rojosOverride > 0) {
       ready = {
         ...ready,
-        crcAmount: rojosOverride * CRC_PER_ROJO,
+        crcAmount: tokenAmountToCrc(rojosOverride),
         calculatedRojos: rojosOverride,
         promoApplied: false,
       }
@@ -519,7 +537,7 @@ export async function markReferenceGrantedByAdmin(input: {
     deposit && isPendingDepositStatus(deposit.status)
       ? {
           ...withParsedAmounts(deposit),
-          crcAmount: input.rojos * CRC_PER_ROJO,
+          crcAmount: tokenAmountToCrc(input.rojos),
           calculatedRojos: input.rojos,
           promoApplied: false,
         }
@@ -554,7 +572,7 @@ function buildManualDeposit(input: {
     return {
       id: input.id ?? randomUUID(),
       referenceId: input.referenceId,
-      crcAmount: input.rojosAmount * CRC_PER_ROJO,
+      crcAmount: tokenAmountToCrc(input.rojosAmount),
       calculatedRojos: input.rojosAmount,
       promoApplied: false,
       comment: '',
@@ -728,9 +746,17 @@ export async function retryMySinpeCredits(userId: string) {
 export async function claimSinpeDeposit(input: {
   referenceId: string
   user: PublicUser
+  receiptImage?: string
 }) {
   requireReference(input.referenceId)
   const referenceId = input.referenceId.trim()
+  if (input.receiptImage) {
+    await saveClaimReceipt({
+      referenceId,
+      userId: input.user.id,
+      image: input.receiptImage,
+    })
+  }
   const { deposit, transaction } = await findByReference(referenceId)
   if (
     duplicateCreditBlocked({
@@ -765,7 +791,7 @@ export async function claimSinpeDeposit(input: {
     return {
       outcome: 'queued' as const,
       message:
-        'Tu reclamo ya está registrado con este número de referencia. La mesa SINPE lo ve y, si el SMS llega después, no se vuelve a acreditar si ya te lo dieron a mano.',
+        'Tu reclamo ya está registrado con este número de referencia. La mesa SINPE lo ve y, si el correo llega después, no se vuelve a acreditar si ya te lo dieron a mano.',
       deposit: withParsedAmounts(deposit),
       rojos: 0,
     }
@@ -839,7 +865,7 @@ export async function claimSinpeDeposit(input: {
     )
   }
   const now = new Date().toISOString()
-  const message = `Se aceptó el comprobante y se acreditaron ${formatRojosDisplay(ready.calculatedRojos)} ROJOS a tu cuenta.`
+  const message = `Se aceptó el comprobante y se acreditaron ${formatRojosDisplay(ready.calculatedRojos)} ${eventTokenCode()} (${formatCrc(tokenAmountToCrc(ready.calculatedRojos))}) a tu cuenta.`
   const resolved = await upsertUnassignedDeposit({
     ...ready,
     status: 'RESOLVED_BY_USER_CLAIM',
@@ -891,7 +917,7 @@ async function queueUserClaim(referenceId: string, user: PublicUser) {
     timestamp: Date.now(),
     status: 'PENDING_USER_CLAIM',
     lastError:
-      'Reclamo del usuario: el SMS aún no llegó o no se emparejó. Otorgá a mano con este número de referencia para que no se entregue de nuevo automáticamente.',
+      'Reclamo del usuario: el correo aún no llegó o no se emparejó. Otorgá a mano con este número de referencia para que no se entregue de nuevo automáticamente.',
     assignedUserId: user.id,
     assignedPublicKey: user.publicKey,
     createdAt: now,
@@ -900,7 +926,7 @@ async function queueUserClaim(referenceId: string, user: PublicUser) {
   return {
     outcome: 'queued' as const,
     message:
-      'Registramos tu reclamo con este número de referencia. Si el mensaje tarda, la mesa SINPE puede acreditarlo a mano y ese mismo número confirma que ya se dio.',
+      'Registramos tu reclamo con este número de referencia. Si el correo tarda, la mesa SINPE puede acreditarlo a mano y ese mismo número confirma que ya se dio.',
     deposit,
     rojos: 0,
   }
@@ -920,8 +946,9 @@ export async function lookupSinpeClaim(referenceId: string) {
     Boolean(deposit?.resolvedByAdminId) ||
     (deposit?.status === 'RESOLVED' && Boolean(deposit.resolvedAt))
   const suggestion = await suggestUserForDeposit(deposit, found.transaction)
+  const withReceipt = await attachClaimReceipts(deposit ? [deposit] : [])
   return {
-    deposit,
+    deposit: withReceipt[0],
     transaction: found.transaction,
     manualGrant: manual,
     alreadyFulfilled:
@@ -932,6 +959,7 @@ export async function lookupSinpeClaim(referenceId: string) {
     suggestedUser: suggestion?.user,
     matchedCode: suggestion?.matchedCode,
     suggestionReason: suggestion?.reason,
+    claimReceiptImage: withReceipt[0]?.claimReceiptImage,
   }
 }
 
@@ -1003,11 +1031,25 @@ function isSuggestableAccount(user: StoredUser) {
   return user.role === 'customer' || user.role === 'merchant'
 }
 
-export function listPendingDeposits(query?: string) {
-  return listUnassignedDeposits({
+export async function listPendingDeposits(query?: string) {
+  const rows = await listUnassignedDeposits({
     query,
     status: query ? 'ALL' : 'PENDING_ANY',
-  }).then((rows) => rows.map(withParsedAmounts))
+  })
+  return attachClaimReceipts(rows.map(withParsedAmounts))
+}
+
+async function attachClaimReceipts(
+  rows: UnassignedDeposit[],
+): Promise<UnassignedDeposit[]> {
+  const images = await latestClaimReceipts(rows.map((row) => row.referenceId))
+  if (images.size === 0) {
+    return rows
+  }
+  return rows.map((row) => {
+    const image = images.get(row.referenceId.trim())
+    return image ? { ...row, claimReceiptImage: image } : row
+  })
 }
 
 async function topUpUnderpaidSinpe(input: {
@@ -1060,7 +1102,7 @@ async function topUpUnderpaidSinpe(input: {
   } catch (error) {
     await revertUnderpaidSinpe({
       referenceId: input.parsed.referenceId,
-      crcAmount: roundRojos(claimed.previousRojos * CRC_PER_ROJO),
+      crcAmount: tokenAmountToCrc(claimed.previousRojos),
       rojos: claimed.previousRojos,
       now: new Date().toISOString(),
     })
@@ -1080,13 +1122,26 @@ async function mintRojosToUser(
   rojos: number,
   referenceId: string,
 ) {
+  const amount = formatRojosAmount(rojos)
+  const memo = `SINPE ${referenceId}`.slice(0, 28)
+  if (usdcEventEnabled()) {
+    if (user.id) {
+      await ensureUserUsdcTrustline(user.id)
+    }
+    return creditFromTreasury({
+      destination: user.publicKey,
+      amount,
+      asset: usdcAssetFromEnv(),
+      memo,
+    })
+  }
   if (user.id) {
     await ensureUserLoyaltyTrustline(user.id)
   }
   return creditLoyaltyFromTreasury({
     destination: user.publicKey,
-    amount: formatRojosAmount(rojos),
-    memo: `SINPE ${referenceId}`.slice(0, 28),
+    amount,
+    memo,
   })
 }
 
@@ -1144,17 +1199,17 @@ async function resolveByIssuedCode(
 
 function webhookEmptyError(message: string): string {
   if (isTemplatePlaceholder(message) || isRouteNoise(message) || !message.trim()) {
-    return 'El POST llegó, pero no trajo el texto del SMS. En Forwarder el JSON debe usar "text": "%text%" y hay que guardar la regla. No uses el nombre de la ruta.'
+    return 'Llegó un aviso sin el texto del comprobante. No se acreditó.'
   }
   if (looksTruncatedSinpeSms(message)) {
-    return 'El SMS llegó cortado. En el celular usá POST JSON (no GET), el token %text% completo (no %Regex%) y reenviá el mensaje entero.'
+    return 'El comprobante llegó incompleto. No trae monto o referencia completos.'
   }
-  return 'SMS no reconocido (monto o referencia). El mensaje se guardó completo.'
+  return 'Comprobante no reconocido (monto o referencia). El mensaje se guardó completo.'
 }
 
 function destinationError(comment: string, message: string): string {
   if (looksTruncatedSinpeSms(message) && !extractSinpeCodes(message)[0]) {
-    return 'El SMS llegó cortado y no trae el código sc…ts de la cuenta. Forwarder tiene que mandar el mensaje entero (POST, %text%, sin Regex). El depósito corto no se acredita solo.'
+    return 'El comprobante llegó incompleto y no trae el código sc…ts de la cuenta. El depósito corto no se acredita solo.'
   }
   if (comment) {
     return `No hay cuenta con el código de la nota (${comment}). Si el cliente usó un código inventado o muy antiguo, pedile el número de comprobante y acreditalo desde la mesa.`
@@ -1162,10 +1217,10 @@ function destinationError(comment: string, message: string): string {
   return 'La nota del SINPE no trajo el código sc…ts'
 }
 
-/** El correo completo quedó en mesa solo porque el remitente se evaluó como SMS. */
+/** El correo completo quedó en mesa porque el remitente no se aceptó para acreditar solo. */
 function parkedForUntrustedSender(deposit?: UnassignedDeposit): boolean {
   const error = deposit?.lastError ?? ''
-  return /no está autorizado para acreditar|Remitente no autorizado|Falta el número de origen/i.test(
+  return /no está autorizado para acreditar|Remitente no autorizado|Falta el número de origen|no es el celular de esta noche|sin lo necesario para acreditar/i.test(
     error,
   )
 }
@@ -1223,8 +1278,9 @@ function resolveSender(sender: string, message: string): string {
 }
 
 /**
- * Si SINPE_SMS_ALLOWED_SENDERS está configurado, el SMS debe traer `from`
- * de ese número (p. ej. el corto del BAC). Si no, va a mesa y no acredita solo.
+ * Si SINPE_SMS_ALLOWED_SENDERS está configurado, el aviso tiene que traer
+ * un remitente de esa lista. Si no, va a mesa y no acredita solo.
+ * El correo del banco entra con trustedSender y no pasa por aquí.
  */
 function assertAllowedSender(
   rawFrom: string,
@@ -1241,10 +1297,10 @@ function assertAllowedSender(
     raw.toLowerCase() === 'from' ||
     raw.toLowerCase() === 'sender'
   if (missing) {
-    return `Falta el número de origen del SMS (from). En Forwarder mandá "from": "%from%" o "%number%". Solo se acreditan automáticos de: ${allowed.join(', ')}.`
+    return `Falta el remitente del comprobante. Solo se acreditan automáticos de: ${allowed.join(', ')}.`
   }
   if (!isAllowedSinpeSender(raw) && !isAllowedSinpeSender(resolvedSender)) {
-    return `Remitente no autorizado (${raw}). Solo se acreditan SMS de: ${allowed.join(', ')}. Revisá en mesa si el banco cambió de número.`
+    return `Remitente no autorizado (${raw}). Solo se acreditan avisos de: ${allowed.join(', ')}. Revisá en mesa si el banco cambió de remitente.`
   }
   return undefined
 }
@@ -1292,7 +1348,9 @@ function isResolved(deposit?: UnassignedDeposit) {
 }
 
 function successMessage(rojos: number) {
-  return `¡Recarga exitosa! Se han acreditado ${formatRojosDisplay(rojos)} ROJOS en tu billetera`
+  const colones = tokenAmountToCrc(rojos)
+  const crc = colones > 0 ? ` (${formatCrc(colones)})` : ''
+  return `¡Recarga exitosa! Se han acreditado ${formatRojosDisplay(rojos)} ${eventTokenCode()}${crc} en tu billetera`
 }
 
 function formatRojosDisplay(value: number) {

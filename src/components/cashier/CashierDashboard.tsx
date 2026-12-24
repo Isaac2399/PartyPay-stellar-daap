@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { LoadingHint } from '@/components/feedback/LoadingHint'
 import { ErrorModal } from '@/components/feedback/ErrorModal'
 import { Banknote } from 'lucide-react'
 import { SinpeRefundQueue } from '@/components/admin/SinpeRefundQueue'
@@ -15,6 +16,14 @@ import {
 } from '@/lib/cash/api'
 import { readableError } from '@/lib/auth/readableError'
 import { formatAmount } from '@/lib/stellar/useAccountBalances'
+import { EventRateNote } from '@/components/event/EventMoney'
+import {
+  creditedTokenCode,
+  crcToUsdc,
+  formatCrc,
+  formatUsdc,
+  usdcEventEnabled,
+} from '@/lib/fx/eventRate'
 import { shortenPublicKey } from '@/lib/userDisplay'
 
 export function CashierDashboard() {
@@ -72,9 +81,11 @@ export function CashierDashboard() {
         </p>
         <h1 className="mt-1 text-xl font-semibold">Caja en efectivo</h1>
         <p className="mt-1 text-sm text-app-muted">
-          Recibe colones, busca la cuenta y acredita ROJOS. Paridad ₡1,000 = 1
-          ROJO. Sin promo: lo que pagan es lo que reciben.
+          {usdcEventEnabled()
+            ? 'Recibe colones y acredita USDC al tipo de cambio fijo del evento. Lo que no se gasta se devuelve con la misma cifra.'
+            : 'Recibe colones, busca la cuenta y acredita ROJOS. Paridad ₡1,000 = 1 ROJO. Sin promo: lo que pagan es lo que reciben.'}
         </p>
+        <EventRateNote />
       </div>
 
       <SinpeRefundQueue />
@@ -106,7 +117,7 @@ export function CashierDashboard() {
               Buscar
             </button>
           </form>
-          {loadingUsers ? <p className="text-sm text-app-muted">Buscando…</p> : null}
+          {loadingUsers ? <LoadingHint label="Buscando…" /> : null}
           <ul className="max-h-48 space-y-1 overflow-y-auto">
             {users.map((user) => (
               <li key={user.id}>
@@ -148,7 +159,9 @@ export function CashierDashboard() {
           {preview.rojos > 0 ? (
             <p className="flex items-center gap-2 text-sm">
               <Banknote className="h-4 w-4 text-app-accent" />
-              Se acreditarán {formatAmount(String(preview.rojos))} ROJOS
+              {usdcEventEnabled()
+                ? `Se acreditarán ${formatCrc(crcAmount)} (${formatUsdc(crcToUsdc(crcAmount))} USDC)`
+                : `Se acreditarán ${formatAmount(String(preview.rojos))} ROJOS`}
               {preview.promoApplied ? (
                 <span className="text-[11px] text-app-accent">promo</span>
               ) : null}
@@ -197,7 +210,8 @@ export function CashierDashboard() {
               </p>
               <p className="mt-1 text-sm font-semibold">
                 ₡{row.crcAmount.toLocaleString('es-CR', { maximumFractionDigits: 2 })}{' '}
-                → {formatAmount(String(row.calculatedRojos))} ROJOS
+                → {formatAmount(String(row.calculatedRojos))}{' '}
+                {creditedTokenCode(row.crcAmount, row.calculatedRojos)}
                 {row.promoApplied ? (
                   <span className="ml-2 text-[11px] text-app-accent">promo</span>
                 ) : null}

@@ -21,6 +21,7 @@ export type UnassignedDeposit = {
   stellarHash?: string
   resolvedByAdminId?: string
   resolvedAt?: string
+  claimReceiptImage?: string
   createdAt: string
   updatedAt: string
 }
@@ -39,6 +40,7 @@ export type SinpeLookup = {
     referenceId: string
     status: string
     calculatedRojos: number
+    crcAmount?: number
     stellarHash?: string
     publicKey?: string
     error?: string
@@ -49,6 +51,7 @@ export type SinpeLookup = {
   suggestedUser?: AssignableUser
   matchedCode?: string
   suggestionReason?: 'assigned' | 'code' | 'transaction'
+  claimReceiptImage?: string
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -148,7 +151,7 @@ export async function lookupSinpeClaim(referenceId: string) {
   )
 }
 
-export async function claimSinpe(referenceId: string) {
+export async function claimSinpe(referenceId: string, receiptImage?: string) {
   return request<{
     outcome?: 'credited' | 'queued'
     message: string
@@ -156,7 +159,10 @@ export async function claimSinpe(referenceId: string) {
     stellarHash?: string
   }>('/api/payments/claim-sinpe', {
     method: 'POST',
-    body: JSON.stringify({ reference_id: referenceId }),
+    body: JSON.stringify({
+      reference_id: referenceId,
+      receipt_image: receiptImage,
+    }),
   })
 }
 

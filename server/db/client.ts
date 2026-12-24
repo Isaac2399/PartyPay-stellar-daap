@@ -21,7 +21,17 @@ export function getPool(): Pool {
     throw new Error('Falta DATABASE_URL')
   }
   if (!pool) {
-    pool = new Pool({ connectionString, max: 1 })
+    const next = new Pool({ connectionString, max: 1 })
+    next.on('error', (error: Error) => {
+      console.warn(
+        '[db] Neon cerró la conexión inactiva. El siguiente query abre otra.',
+        error.message,
+      )
+      if (pool === next) {
+        pool = undefined
+      }
+    })
+    pool = next
   }
   return pool
 }

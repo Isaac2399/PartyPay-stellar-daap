@@ -17,6 +17,7 @@ import {
   updateStoredPublicKey,
 } from '@/lib/auth/api'
 import { clearGuestDemo, syncGuestFlag, writeGuestDemo } from '@/lib/auth/guestDemo'
+import { claimQrScan } from '@/lib/events/api'
 import { loadGuestDemoStatus } from '@/lib/auth/guestDemoStatus'
 
 type AuthContextValue = {
@@ -37,8 +38,21 @@ type AuthContextValue = {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
+const QR_SCAN_KEY = 'pp-qr-scan'
+const QR_SCAN_ID = /^[0-9a-f-]{36}$/i
+
+function rememberQrScan(): void {
+  if (typeof window === 'undefined') {
+    return
+  }
+  const scan = new URLSearchParams(window.location.search).get('scan')?.trim() ?? ''
+  if (QR_SCAN_ID.test(scan)) {
+    window.sessionStorage.setItem(QR_SCAN_KEY, scan)
+  }
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  rememberQrScan()
   const [user, setUser] = useState<AppUser | null>(null)
   const [isGuestDemo, setIsGuestDemo] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -72,6 +86,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  useEffect(() => {
+    if (!user) {
+      return
+    }
+    const scan = window.sessionStorage.getItem(QR_SCAN_KEY) ?? ''
+    if (!QR_SCAN_ID.test(scan)) {
+      return
+    }
+    void claimQrScan(scan)
+      .then((saved) => {
+        if (saved) {
+          window.sessionStorage.removeItem(QR_SCAN_KEY)
+        }
+      })
+      .catch(() => undefined)
+  }, [user])
+
   const login = useCallback(async (input: { email: string; password: string }) => {
     const next = await loginUser(input)
     clearGuestDemo()
@@ -94,7 +125,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   const logout = useCallback(async () => {
-    await logoutUser()
+    try {
+      await logoutUser()
+    } catch {
+      // La cookie puede fallar; la pantalla igual sale de la cuenta.
+    }
     clearGuestDemo()
     setIsGuestDemo(false)
     setUser(null)

@@ -1,42 +1,37 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ErrorModal } from '@/components/feedback/ErrorModal'
-import { AlertTriangle, ArrowLeft, Banknote, Check, Copy, CreditCard, ImageUp, QrCode, Smartphone } from 'lucide-react'
+import { LoadingHint } from '@/components/feedback/LoadingHint'
+import { AlertTriangle, ArrowLeft, Banknote, Check, Copy, ImageUp, QrCode, Smartphone } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
-import { Sep24DepositPanel } from '@/components/sep24/Sep24DepositPanel'
 import {
   activateSinpeIntent,
   claimSinpe,
   fetchSinpeIntent,
   type SinpeIntent,
 } from '@/lib/sinpe/api'
-import { readReceiptImage } from '@/lib/sinpe/readReceipt'
+import { compressReceiptForClaim, readReceiptImage } from '@/lib/sinpe/readReceipt'
 import { AuthApiError } from '@/lib/auth/api'
 import { readableError } from '@/lib/auth/readableError'
 import { stellarConfig } from '@/lib/stellar/config'
-import type { Sep24Transaction } from '@/lib/sep24/types'
 
 type AddFundsSheetProps = {
   publicKey: string
   copied: boolean
-  hasUsdcTrustline: boolean
   /** Invitado: sin clave y sin jerga. El comercio sigue viendo la cuenta. */
   customer?: boolean
   onCopy: () => void
   onClose: () => void
-  onDepositCompleted?: (tx: Sep24Transaction) => void
   onRojosCredited?: () => void
 }
 
-type FundsView = 'pick' | 'cash' | 'card' | 'efectivo' | 'receive' | 'sinpe'
+type FundsView = 'pick' | 'efectivo' | 'receive' | 'sinpe'
 
 export function AddFundsSheet({
   publicKey,
   copied,
-  hasUsdcTrustline,
   customer = false,
   onCopy,
   onClose,
-  onDepositCompleted,
   onRojosCredited,
 }: AddFundsSheetProps) {
   const [view, setView] = useState<FundsView>('pick')
@@ -45,13 +40,11 @@ export function AddFundsSheet({
   const title =
     view === 'efectivo'
       ? 'Efectivo'
-      : view === 'card'
-        ? 'Agregar dólares'
-        : view === 'receive'
-          ? 'Recibir on-chain'
-          : view === 'sinpe'
-            ? 'SINPE Móvil'
-            : 'Agregar'
+      : view === 'receive'
+        ? 'Recibir on-chain'
+        : view === 'sinpe'
+          ? 'SINPE Móvil'
+          : 'Agregar'
 
   return (
     <div
@@ -96,12 +89,6 @@ export function AddFundsSheet({
               subtitle="En el stand del evento"
               onClick={() => setView('efectivo')}
             />
-            <MethodCard
-              icon={<CreditCard className="h-5 w-5" />}
-              title="Agregar dólares"
-              subtitle="Tarjeta de prueba"
-              onClick={() => setView('card')}
-            />
             {customer ? null : (
               <MethodCard
                 icon={<QrCode className="h-5 w-5" />}
@@ -111,14 +98,6 @@ export function AddFundsSheet({
               />
             )}
           </div>
-        ) : null}
-
-        {view === 'card' ? (
-          <Sep24DepositPanel
-            rail="card"
-            hasUsdcTrustline={hasUsdcTrustline}
-            onCompleted={onDepositCompleted}
-          />
         ) : null}
 
         {view === 'efectivo' ? <CashAtStand publicKey={publicKey} /> : null}
@@ -245,7 +224,7 @@ function SinpeRecarga({
 
   return (
     <div className="space-y-4">
-      {loading ? <p className="text-sm text-app-muted">Cargando…</p> : null}
+      {loading ? <LoadingHint label="Cargando el depósito…" /> : null}
       {error ? <ErrorModal message={error} onClose={() => setError(null)} /> : null}
       <SinpeStep number={1} text="Copiá el número">
         <CopyRow
@@ -372,6 +351,7 @@ function ClaimSinpeModal({
   const [busy, setBusy] = useState(false)
   const [reading, setReading] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [receiptImage, setReceiptImage] = useState<string | null>(null)
   const [readNote, setReadNote] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -401,8 +381,8 @@ function ClaimSinpeModal({
           </button>
         </div>
         <p className="mb-3 text-sm text-app-muted">
-          Escribí el número de comprobante o subí el screenshot. Lo leemos y
-          completamos el número.
+          Escribí el número de comprobante o subí el screenshot. Lo leemos,
+          completamos el número y guardamos la foto con el reclamo.
         </p>
         <input
           value={referenceId}
@@ -429,21 +409,46 @@ function ClaimSinpeModal({
             })
             setReading(true)
             setReadNote(null)
-            void readReceiptImage(file)
-              .then(({ referenceId: found }) => {
-                if (found) {
-                  setReferenceId(found)
+            setReceiptImage(null)
+            void Promise.all([
+              compressReceiptForClaim(file).then(
+                (image) => ({ image, imageError: null as string | null }),
+                () => ({
+                  image: null as string | null,
+                  imageError: 'No se pudo guardar esa foto. Probá con otra.',
+                }),
+              ),
+              readReceiptImage(file).then(
+                ({ referenceId: found }) => ({
+                  found,
+                  readError: null as string | null,
+                }),
+                () => ({
+                  found: null as string | null,
+                  readError: 'No se pudo leer la imagen. Escribí el número a mano.',
+                }),
+              ),
+            ])
+              .then(([compressed, read]) => {
+                setReceiptImage(compressed.image)
+                if (compressed.imageError) {
+                  setReadNote(compressed.imageError)
+                  return
+                }
+                if (read.readError) {
+                  setReadNote(read.readError)
+                  return
+                }
+                if (read.found) {
+                  setReferenceId(read.found)
                   setReadNote(
-                    'Leímos este número en el comprobante. Corregilo si no coincide.',
+                    'Leímos este número en el comprobante. Corregilo si no coincide. La foto queda guardada con el reclamo.',
                   )
                   return
                 }
                 setReadNote(
-                  'No pudimos leer el número. Escribilo a mano o probá otra foto.',
+                  'No pudimos leer el número. Escribilo a mano. La foto igual se guarda con el reclamo.',
                 )
-              })
-              .catch(() => {
-                setReadNote('No se pudo leer la imagen. Escribí el número a mano.')
               })
               .finally(() => setReading(false))
           }}
@@ -480,9 +485,18 @@ function ClaimSinpeModal({
               })
               return
             }
+            if (previewUrl && !receiptImage) {
+              setNotice({
+                tone: 'error',
+                title: 'Falta la foto',
+                message: 'No se pudo guardar el screenshot. Subilo de nuevo antes de reclamar.',
+                credited: false,
+              })
+              return
+            }
             setBusy(true)
             setNotice(null)
-            void claimSinpe(reference)
+            void claimSinpe(reference, receiptImage ?? undefined)
               .then((result) => {
                 if (result.outcome === 'queued') {
                   setNotice({

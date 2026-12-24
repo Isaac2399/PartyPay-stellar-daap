@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ErrorModal } from '@/components/feedback/ErrorModal'
+import { LoadingHint } from '@/components/feedback/LoadingHint'
 import { Link } from 'react-router-dom'
 import { Building2, Landmark, Shield, Smartphone, Users } from 'lucide-react'
 import { ActivityList } from '@/components/dashboard/ActivityList'
@@ -19,7 +20,7 @@ import { formatAmount } from '@/lib/stellar/useAccountBalances'
 import { shortenPublicKey } from '@/lib/userDisplay'
 import { stellarConfig } from '@/lib/stellar/config'
 import { formatUsd } from '@/lib/rwa/format'
-import type { AdminMerchantRow, TokenTotals } from '@/types/admin'
+import type { AdminMerchantRow, PilotLedger, TokenTotals } from '@/types/admin'
 
 export function AdminDashboard() {
   const [tab, setTab] = useState<
@@ -30,6 +31,7 @@ export function AdminDashboard() {
     | 'applications'
     | 'merchants'
     | 'customers'
+    | 'pilot'
     | 'rwa'
     | 'sinpe'
   >('send')
@@ -40,6 +42,15 @@ export function AdminDashboard() {
   const [overview, setOverview] = useState<Awaited<
     ReturnType<typeof fetchAdminOverview>
   > | null>(null)
+  const [topUp, setTopUp] = useState<{ email: string; publicKey: string } | null>(
+    null,
+  )
+
+  function openTopUp(email: string, publicKey: string) {
+    setTopUp({ email, publicKey })
+    setTab('send')
+    setSelectedId(null)
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -125,10 +136,10 @@ export function AdminDashboard() {
         </section>
       ) : null}
 
-      <div className="flex gap-2 overflow-x-auto pb-1 lg:flex-wrap lg:overflow-visible">
+      <div className="grid grid-cols-3 gap-2 min-[430px]:grid-cols-4 lg:grid-cols-6">
         <TabButton
           active={tab === 'send'}
-          label="Enviar"
+          label="Recargar"
           onClick={() => {
             setTab('send')
             setSelectedId(null)
@@ -187,6 +198,14 @@ export function AdminDashboard() {
           }}
         />
         <TabButton
+          active={tab === 'pilot'}
+          label="Piloto"
+          onClick={() => {
+            setTab('pilot')
+            setSelectedId(null)
+          }}
+        />
+        <TabButton
           active={tab === 'rwa'}
           label="RWA"
           onClick={() => {
@@ -204,12 +223,10 @@ export function AdminDashboard() {
         />
       </div>
 
-      {loading ? (
-        <p className="text-sm text-app-muted">Cargando panel…</p>
-      ) : null}
+      {loading ? <LoadingHint label="Cargando panel…" /> : null}
       {error ? <ErrorModal message={error} onClose={() => setError(null)} /> : null}
 
-      {tab === 'send' ? <StaffSendPanel /> : null}
+      {tab === 'send' ? <StaffSendPanel preset={topUp} /> : null}
 
       {tab === 'cash' ? <CashierDashboard /> : null}
 
@@ -229,7 +246,7 @@ export function AdminDashboard() {
         <div className="space-y-8">
           <p className="flex items-center gap-2 text-xs text-app-muted">
             <Smartphone className="h-4 w-4 text-app-accent" />
-            Reclamos por referencia · SMS sin cuenta · confirmación manual
+            Reclamos por referencia · correos sin cuenta · confirmación manual
           </p>
           <p className="flex items-center gap-2 text-xs text-app-muted">
             <Link className="underline" to="/admin/unassigned-deposits">
@@ -279,6 +296,8 @@ export function AdminDashboard() {
         </ul>
       ) : null}
 
+      {tab === 'pilot' && overview ? <PilotLedgerPanel pilot={overview.pilot} /> : null}
+
       {tab === 'customers' && overview ? (
         <ul className="grid gap-2 sm:grid-cols-2">
           {overview.customers.length === 0 ? (
@@ -311,22 +330,116 @@ export function AdminDashboard() {
       ) : null}
 
       {selectedMerchant ? (
-        <MerchantDetail row={selectedMerchant} />
+        <MerchantDetail row={selectedMerchant} onTopUp={openTopUp} />
       ) : null}
 
       {selectedCustomer ? (
-        <ActivityList
-          publicKey={selectedCustomer.publicKey}
-          items={activityItems}
-          loading={false}
-          error={null}
-        />
+        <div className="space-y-3">
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-[24px] bg-app-card p-4">
+            <div className="min-w-0">
+              <p className="text-sm font-medium">{selectedCustomer.email}</p>
+              <p className="mt-1 break-all font-mono text-[11px] text-app-muted">
+                {selectedCustomer.publicKey}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => openTopUp(selectedCustomer.email, selectedCustomer.publicKey)}
+              className="rounded-2xl bg-app-accent px-3 py-2 text-sm font-medium text-white"
+            >
+              Recargar
+            </button>
+          </section>
+          <ActivityList
+            publicKey={selectedCustomer.publicKey}
+            items={activityItems}
+            loading={false}
+            error={null}
+          />
+        </div>
       ) : null}
     </div>
   )
 }
 
-function MerchantDetail({ row }: { row: AdminMerchantRow }) {
+function PilotLedgerPanel({ pilot }: { pilot: PilotLedger }) {
+  const started = pilot.startedAt
+    ? new Date(pilot.startedAt).toLocaleString('es-CR', { timeZone: 'America/Costa_Rica' })
+    : null
+
+  return (
+    <div className="space-y-4">
+      <section className="rounded-[24px] bg-app-card p-4">
+        <p className="text-xs font-medium uppercase tracking-wide text-app-accent">
+          Corte de saldo
+        </p>
+        <p className="mt-1 text-sm text-app-muted">
+          {started
+            ? `Cuentas con ROJOS o USDC al ${started}.`
+            : 'Todavía no hay un corte de saldo guardado.'}
+        </p>
+        {pilot.funded.length === 0 ? (
+          <p className="mt-3 text-sm text-app-muted">Ninguna cuenta tenía saldo en el corte.</p>
+        ) : (
+          <ul className="mt-3 grid gap-2">
+            {pilot.funded.map((row) => (
+              <li key={row.publicKey} className="rounded-2xl bg-app-chip px-3 py-2">
+                <p className="text-sm font-medium">
+                  {row.email}
+                  {row.guestDemo ? ' · demo' : ''}
+                </p>
+                <p className="mt-0.5 text-xs text-white/70">
+                  {row.role} · {row.rojos} ROJOS · {row.usdc} USDC
+                </p>
+                <p className="mt-0.5 break-all font-mono text-[11px] text-white/50">
+                  {row.publicKey}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="rounded-[24px] bg-app-card p-4">
+        <p className="text-xs font-medium uppercase tracking-wide text-app-accent">
+          Cuentas nuevas
+        </p>
+        <p className="mt-1 text-sm text-app-muted">
+          Altas desde el inicio de este piloto. El registro queda en la base y no se borra si la
+          cuenta sigue existiendo.
+        </p>
+        {pilot.openings.length === 0 ? (
+          <p className="mt-3 text-sm text-app-muted">Todavía no hay cuentas nuevas.</p>
+        ) : (
+          <ul className="mt-3 grid gap-2">
+            {pilot.openings.map((row) => (
+              <li key={`${row.publicKey}-${row.createdAt}`} className="rounded-2xl bg-app-chip px-3 py-2">
+                <p className="text-sm font-medium">
+                  {row.email}
+                  {row.guestDemo ? ' · demo' : ''}
+                </p>
+                <p className="mt-0.5 text-xs text-white/70">
+                  {row.role} ·{' '}
+                  {new Date(row.createdAt).toLocaleString('es-CR', {
+                    timeZone: 'America/Costa_Rica',
+                  })}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  )
+}
+
+function MerchantDetail({
+  row,
+  onTopUp,
+}: {
+  row: AdminMerchantRow
+  onTopUp: (email: string, publicKey: string) => void
+}) {
   return (
     <section className="rounded-[24px] bg-app-card p-4">
       <p className="text-xs font-medium uppercase tracking-wide text-app-accent">
@@ -337,6 +450,13 @@ function MerchantDetail({ row }: { row: AdminMerchantRow }) {
       <p className="mt-1 break-all font-mono text-[11px] text-app-muted">
         {row.publicKey}
       </p>
+      <button
+        type="button"
+        onClick={() => onTopUp(row.email, row.publicKey)}
+        className="mt-3 rounded-2xl bg-app-accent px-3 py-2 text-sm font-medium text-white"
+      >
+        Recargar
+      </button>
       <h3 className="mt-4 text-sm font-semibold">Ventas por token</h3>
       <TokenList totals={row.sales} empty="Esta empresa aún no ha recibido pagos." />
     </section>
@@ -398,7 +518,9 @@ function SummaryCard({
   return (
     <div className="rounded-[20px] bg-app-card p-4">
       <Icon className="h-4 w-4 text-app-accent" />
-      <p className="mt-2 text-2xl font-semibold tabular-nums">{value}</p>
+      <p className="mt-2 min-w-0 text-[clamp(1rem,4.2vw,1.5rem)] font-semibold leading-tight tracking-tight tabular-nums [overflow-wrap:anywhere]">
+        {value}
+      </p>
       <p className="text-xs text-app-muted">{label}</p>
     </div>
   )
@@ -417,7 +539,7 @@ function TabButton({
     <button
       type="button"
       onClick={onClick}
-      className={`shrink-0 whitespace-nowrap rounded-2xl px-3 py-2.5 text-sm font-medium ${
+      className={`rounded-2xl px-2 py-2.5 text-center text-xs font-medium leading-tight min-[430px]:text-sm ${
         active ? 'bg-app-accent text-white' : 'bg-app-chip text-white/75'
       }`}
     >

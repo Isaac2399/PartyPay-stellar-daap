@@ -48,8 +48,7 @@ async function handleApi(
     !pathOnly.startsWith('/api/invoices') &&
     !pathOnly.startsWith('/api/events') &&
     !pathOnly.startsWith('/api/traction') &&
-    !pathOnly.startsWith('/api/v1/') &&
-    !pathOnly.includes('sinpe-sms-webhook')
+    !pathOnly.startsWith('/api/v1/')
   ) {
     next()
     return
@@ -75,6 +74,7 @@ async function handleApi(
         headerValue(req.headers['api-key']) ??
         headerValue(req.headers.apikey),
       clientIp: clientIpFromHeaders(req.headers, req.socket?.remoteAddress),
+      userAgent: headerValue(req.headers['user-agent']),
       body,
       rawBody: posted.rawBody,
       webhookId: headerValue(req.headers['svix-id']) ?? headerValue(req.headers['webhook-id']),
@@ -85,13 +85,19 @@ async function handleApi(
         headerValue(req.headers['svix-signature']) ??
         headerValue(req.headers['webhook-signature']),
     })
-    const payload = JSON.stringify(result.body)
-    res.statusCode = result.status
-    res.setHeader('Content-Type', 'application/json')
     if (result.setCookie) {
       res.setHeader('Set-Cookie', cookieForRequest(result.setCookie, req))
     }
-    res.end(payload)
+    if (result.redirect) {
+      res.statusCode = result.status === 302 ? 302 : result.status
+      res.setHeader('Location', result.redirect)
+      res.setHeader('Cache-Control', 'no-store')
+      res.end()
+      return
+    }
+    res.statusCode = result.status
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify(result.body))
   } catch (error) {
     console.error('[api]', error)
     res.statusCode = 500

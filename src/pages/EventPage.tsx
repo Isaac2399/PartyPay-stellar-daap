@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { ErrorModal } from '@/components/feedback/ErrorModal'
+import { LoadingHint } from '@/components/feedback/LoadingHint'
 import { useSearchParams } from 'react-router-dom'
 import { CustomerEventMenu } from '@/components/event/CustomerEventMenu'
 import { MerchantEventCatalog } from '@/components/event/MerchantEventCatalog'
 import { MerchantOrderQueue } from '@/components/event/MerchantOrderQueue'
+import { QrScanLog } from '@/components/event/QrScanLog'
 import { useAuth } from '@/lib/auth/AuthContext'
 import { fetchEventVenues } from '@/lib/events/api'
 import { readableError } from '@/lib/auth/readableError'
@@ -14,6 +16,7 @@ export default function EventPage() {
   const [params, setParams] = useSearchParams()
   const merchantFromUrl = params.get('merchant') ?? ''
   const [venues, setVenues] = useState<EventVenue[]>([])
+  const [venuesLoading, setVenuesLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [tab, setTab] = useState<'carta' | 'pedidos'>('carta')
 
@@ -21,11 +24,27 @@ export default function EventPage() {
     if (user?.role !== 'customer') {
       return
     }
+    let cancelled = false
+    setVenuesLoading(true)
     void fetchEventVenues()
       .then((venuesResult) => {
-        setVenues(venuesResult.venues)
+        if (!cancelled) {
+          setVenues(venuesResult.venues)
+        }
       })
-      .catch((err) => setError(readableError(err)))
+      .catch((err) => {
+        if (!cancelled) {
+          setError(readableError(err))
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setVenuesLoading(false)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
   }, [user?.role])
 
   if (!user) {
@@ -41,6 +60,7 @@ export default function EventPage() {
           </p>
           <h1 className="mt-1 text-xl font-semibold">Barra o tienda</h1>
         </div>
+        <QrScanLog />
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -102,9 +122,9 @@ export default function EventPage() {
     <div className="space-y-4">
       <div>
         <p className="text-xs font-medium uppercase tracking-wide text-app-accent">Evento</p>
-        <h1 className="mt-1 text-2xl font-semibold">Barras</h1>
+        <h1 className="mt-1 text-2xl font-semibold">Barras y tiendas</h1>
         <p className="mt-2 text-base text-app-muted">
-          Elige una barra, ordena y muestra tu número al retirar.
+          Elige una barra o una tienda, ordena y muestra tu número al retirar.
         </p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -123,7 +143,8 @@ export default function EventPage() {
           </button>
         ))}
       </div>
-      {venues.length === 0 ? (
+      {venuesLoading ? <LoadingHint label="Cargando la carta…" /> : null}
+      {!venuesLoading && venues.length === 0 ? (
         <p className="text-sm text-app-muted">Todavía no hay cartas publicadas.</p>
       ) : null}
       {error ? <ErrorModal message={error} onClose={() => setError(null)} /> : null}

@@ -7,6 +7,8 @@ interface ImportMetaEnv {
   readonly VITE_USDC_CODE?: string
   readonly VITE_USDC_ISSUER?: string
   readonly VITE_LOYALTY_CODE?: string
+  readonly VITE_EVENT_SETTLEMENT?: string
+  readonly VITE_EVENT_RATE_CRC_PER_USDC?: string
   readonly VITE_LOYALTY_ISSUER?: string
   readonly VITE_FEE_BUMP_API_URL?: string
   readonly VITE_POINTS_PER_USDC?: string

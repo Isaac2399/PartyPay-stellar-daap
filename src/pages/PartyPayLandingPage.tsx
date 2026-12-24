@@ -415,7 +415,7 @@ function AccountActions({
         <ArrowRight className="h-4 w-4" />
       </Link>
       <Link
-        to="/login"
+        to="/iniciar"
         className="rounded-full border border-white/20 px-5 py-3 text-sm font-semibold text-white"
       >
         {text.signIn}
@@ -454,7 +454,7 @@ export default function PartyPayLandingPage() {
   return (
     <div className="pp-landing min-h-dvh overflow-x-clip">
       <div className="pp-grid pointer-events-none fixed inset-0" />
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#05060a]/75 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#05060a]/75 pt-[env(safe-area-inset-top)] backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3 min-[380px]:gap-3 min-[380px]:px-5">
           <a href="#top" className="pp-display shrink-0 text-lg font-bold text-white">
             PartyPay

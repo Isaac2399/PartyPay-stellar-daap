@@ -1,9 +1,11 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { AuthError } from '../errors.js'
-import { extractSinpeCodes, isSecretsCode } from './code.js'
+import { extractSinpeCodes, isSecretsCode, sinpeDestinationMatches } from './code.js'
+import { parseSinpeSms } from './parseSms.js'
 import { processSinpeSmsWebhook } from './service.js'
 
-const DEFAULT_FORWARDERS = 'rmadrigal.sb@gmail.com'
+const DEFAULT_FORWARDERS =
+  'rmadrigal.sb@gmail.com,mandragoradeballena@gmail.com'
 const DEFAULT_BANK_DOMAINS = [
   'bp.fi.cr',
   'bpdc.fi.cr',
@@ -121,18 +123,18 @@ export async function processReceivedSinpeEmail(emailId: string, hintedFrom = ''
   const sender = bankFrom || from || 'email'
   const digest = createHash('sha256').update(text).digest('hex')
 
-  if (!looksLikeIncomingCredit(text)) {
+  if (isForwardingConfirmation(text) || !looksLikeIncomingCredit(text)) {
     console.info('[sinpe-email]', {
       emailId,
       from,
       textLength: text.length,
       digest,
       status: 'ignored',
-      reason: 'not_a_credit',
+      reason: isForwardingConfirmation(text) ? 'forwarding_confirmation' : 'not_a_credit',
     })
     return {
       status: 'ignored' as const,
-      reason: 'not_a_credit',
+      reason: isForwardingConfirmation(text) ? 'forwarding_confirmation' : 'not_a_credit',
       emailId,
       from,
       textLength: text.length,
@@ -140,13 +142,15 @@ export async function processReceivedSinpeEmail(emailId: string, hintedFrom = ''
     }
   }
 
+  // Monto en colones + código sc…ts: acredita USDC. Si falta el código, queda en la mesa.
+  const autoCredit = emailCanAutoCredit(text)
   const result = await processSinpeSmsWebhook(
     {
       sender,
       message: text,
       timestamp: Date.parse(mail.created_at) || Date.now(),
     },
-    trusted ? { trustedSender: true } : { manualOnly: true },
+    autoCredit ? { trustedSender: true } : { manualOnly: true },
   )
 
   console.info('[sinpe-email]', {
@@ -271,9 +275,35 @@ export function inboundEmailIsTrusted(input: {
   )
 }
 
+/** Confirmación de reenvío de Gmail. No es un SINPE. */
+export function isForwardingConfirmation(text: string): boolean {
+  return /confirmaci[oó]n de reenv[ií]o|forwarding confirmation|mail-settings\.google\.com\/mail\/vf-|solicit[oó] reenviar autom[aá]ticamente/i.test(
+    text,
+  )
+}
+
+/**
+ * El correo acredita solo cuando es un abono, el destino es el celular de esta
+ * noche (si el comprobante lo trae), hay monto en colones y el código sc…ts.
+ */
+export function emailCanAutoCredit(text: string): boolean {
+  if (isForwardingConfirmation(text) || !looksLikeIncomingCredit(text)) {
+    return false
+  }
+  if (!sinpeDestinationMatches(text)) {
+    return false
+  }
+  const code = extractSinpeCodes(text).find((entry) => isSecretsCode(entry))
+  if (!code) {
+    return false
+  }
+  const parsed = parseSinpeSms(text)
+  return Boolean(parsed && parsed.crcAmount > 0)
+}
+
 export function looksLikeIncomingCredit(text: string): boolean {
   const normalized = text.replace(/\s+/g, ' ')
-  if (isOutgoingOrUnapplied(normalized)) {
+  if (isForwardingConfirmation(normalized) || isOutgoingOrUnapplied(normalized)) {
     return false
   }
   const received =
@@ -454,7 +484,8 @@ function bankAddressIn(from: string, body: string): string {
 }
 
 function forwarders(): string[] {
-  return splitList(process.env.SINPE_EMAIL_FORWARDERS ?? DEFAULT_FORWARDERS)
+  const configured = splitList(process.env.SINPE_EMAIL_FORWARDERS ?? '')
+  return [...new Set([...splitList(DEFAULT_FORWARDERS), ...configured])]
 }
 
 function allowedBankRules(): string[] {

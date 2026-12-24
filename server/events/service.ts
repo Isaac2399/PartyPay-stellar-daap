@@ -9,6 +9,7 @@ import {
   publishEventFee,
   settleMerchantClaim,
   readSaleOpen,
+  ensureCatalogOffer,
   registerCatalogProduct,
   reviseSale,
   setCatalogStock,
@@ -16,9 +17,19 @@ import {
   withMerchantLock,
 } from '../escrowContract.js'
 import { AuthError } from '../errors.js'
-import { loyaltyAssetFromEnv } from '../provisionAccount.js'
+import { loyaltyAssetFromEnv, ensureUsdcTrustline } from '../provisionAccount.js'
+import {
+  amountToStroops,
+  catalogCrc,
+  chargeForProduct,
+  crcToUsdc,
+  formatStroops,
+  sameEventAsset,
+  scaleUsdc,
+  usdcEventEnabled,
+} from '../../src/lib/fx/eventRate.js'
 import { submitCustodialPayment } from '../submitPayment.js'
-import { pinnedDemoMerchant } from '../guestDemo.js'
+import { localTestEventVisible, pinnedDemoMerchant } from '../guestDemo.js'
 import { loadStore } from '../userStore.js'
 import { notifyOrderReady } from './push.js'
 import { parsePickupQr, serializePickupQr } from './qr.js'
@@ -26,7 +37,6 @@ import { emptyBoardScreen, publicBoardScreen, type EventBoardScreen } from './sc
 import {
   eventsPostgresReady,
   loadEventStore,
-  saveEventStore,
   updateEventStore,
 } from './store.js'
 import {
@@ -50,6 +60,7 @@ import type {
   EventPayout,
   EventRateLog,
   EventSettings,
+  EventStoreData,
   EventVenue,
 } from './types.js'
 
@@ -91,37 +102,26 @@ export async function listVenues(options?: {
   includeInactive?: boolean
 }): Promise<EventVenue[]> {
   const [store, users] = await Promise.all([loadEventStore(), loadStore()])
-  const pinned = pinnedDemoMerchant(users, store)
-  if (pinned && !options?.includeInactive) {
-    const settings = store.settings[pinned.user.id]
-    return [
-      {
-        merchantId: pinned.user.id,
-        title: pinned.title,
-        pickupLabel: settings?.pickupLabel || 'Barra',
-        productCount: store.products.filter(
-          (product) => product.merchantId === pinned.user.id && product.active,
-        ).length,
-        crcPerUsd: settings?.crcPerUsd,
-        rateSource: settings?.rateSource,
-        rateRecordedAt: settings?.rateRecordedAt,
-        mode: venueMode(settings),
-      },
-    ]
-  }
   const counts = new Map<string, number>()
   for (const product of store.products) {
     if (!product.active) {
       continue
     }
     const settings = store.settings[product.merchantId]
-    if (settings && !normalizeSettings(settings).active && !options?.includeInactive) {
+    const owner = users.users.find((row) => row.id === product.merchantId)
+    const openForLocalTest = localTestEventVisible(owner?.email)
+    if (
+      settings &&
+      !normalizeSettings(settings).active &&
+      !options?.includeInactive &&
+      !openForLocalTest
+    ) {
       continue
     }
     // Sin settings aún: visible si tiene productos (compatibilidad).
     counts.set(product.merchantId, (counts.get(product.merchantId) ?? 0) + 1)
   }
-  return [...counts.entries()].map(([merchantId, productCount]) => {
+  const venues = [...counts.entries()].map(([merchantId, productCount]) => {
     const user = users.users.find((row) => row.id === merchantId)
     const settings = store.settings[merchantId]
     return {
@@ -135,6 +135,28 @@ export async function listVenues(options?: {
       mode: venueMode(settings),
     }
   })
+  const pinned = pinnedDemoMerchant(users, store)
+  if (pinned && !options?.includeInactive) {
+    const pinnedVenue =
+      venues.find((venue) => venue.merchantId === pinned.user.id) ??
+      ({
+        merchantId: pinned.user.id,
+        title: pinned.title,
+        pickupLabel: store.settings[pinned.user.id]?.pickupLabel || 'Barra',
+        productCount: store.products.filter(
+          (product) => product.merchantId === pinned.user.id && product.active,
+        ).length,
+        crcPerUsd: store.settings[pinned.user.id]?.crcPerUsd,
+        rateSource: store.settings[pinned.user.id]?.rateSource,
+        rateRecordedAt: store.settings[pinned.user.id]?.rateRecordedAt,
+        mode: venueMode(store.settings[pinned.user.id]),
+      } satisfies EventVenue)
+    const stores = venues.filter(
+      (venue) => venue.mode === 'store' && venue.merchantId !== pinned.user.id,
+    )
+    return [pinnedVenue, ...stores]
+  }
+  return venues
 }
 
 export async function getCatalog(
@@ -148,7 +170,12 @@ export async function getCatalog(
     throw new AuthError('No hay barra para esa empresa', 404)
   }
   const settings = store.settings[merchantId]
-  if (settings && !normalizeSettings(settings).active && !options?.allowInactive) {
+  if (
+    settings &&
+    !normalizeSettings(settings).active &&
+    !options?.allowInactive &&
+    !localTestEventVisible(user.email)
+  ) {
     throw new AuthError('Este evento no está activo ahora', 404)
   }
   return {
@@ -226,40 +253,41 @@ export async function saveMerchantSettings(
   if (!title) {
     throw new AuthError('Indica el nombre del evento o barra', 400)
   }
-  const store = await loadEventStore()
-  const previous = store.settings[merchant.id]
+  const previous = (await loadEventStore()).settings[merchant.id]
   const feeBps = parseFeeBps(input.feePercent ?? input.feeBps)
   const feeAccount = parseFeeAccount(input.feeAccount, feeBps)
-  const settings: EventSettings = {
-    merchantId: merchant.id,
-    title: title.slice(0, 80),
-    pickupLabel: pickupLabel.slice(0, 40),
-    active: parseActive(input.active, previous?.active ?? true),
-    feeBps,
-    feeAccount,
-    crcPerUsd: previous?.crcPerUsd,
-    rateSource: previous?.rateSource,
-    rateSourceId: previous?.rateSourceId,
-    rateRecordedAt: previous?.rateRecordedAt,
-    rateFeedTimestamp: previous?.rateFeedTimestamp,
-    rateFallbackUsed: previous?.rateFallbackUsed,
-    rateFallbackReason: previous?.rateFallbackReason,
-    mode: parseMode(input.mode, previous?.mode),
-  }
   const treasury = feeBps > 0 ? feeAccount : merchant.publicKey
   const hash = await publishEventFee({
     merchant: merchant.publicKey,
     feeBps,
     treasury,
   })
-  if (hash) {
-    settings.chainHash = hash
-  } else if (previous?.chainHash) {
-    settings.chainHash = previous.chainHash
-  }
-  store.settings[merchant.id] = settings
-  await saveEventStore(store)
-  return settings
+  return updateEventStore((store) => {
+    const current = store.settings[merchant.id]
+    const settings: EventSettings = {
+      merchantId: merchant.id,
+      title: title.slice(0, 80),
+      pickupLabel: pickupLabel.slice(0, 40),
+      active: parseActive(input.active, current?.active ?? previous?.active ?? true),
+      feeBps,
+      feeAccount,
+      crcPerUsd: current?.crcPerUsd ?? previous?.crcPerUsd,
+      rateSource: current?.rateSource ?? previous?.rateSource,
+      rateSourceId: current?.rateSourceId ?? previous?.rateSourceId,
+      rateRecordedAt: current?.rateRecordedAt ?? previous?.rateRecordedAt,
+      rateFeedTimestamp: current?.rateFeedTimestamp ?? previous?.rateFeedTimestamp,
+      rateFallbackUsed: current?.rateFallbackUsed ?? previous?.rateFallbackUsed,
+      rateFallbackReason: current?.rateFallbackReason ?? previous?.rateFallbackReason,
+      mode: parseMode(input.mode, current?.mode ?? previous?.mode),
+    }
+    if (hash) {
+      settings.chainHash = hash
+    } else if (current?.chainHash ?? previous?.chainHash) {
+      settings.chainHash = current?.chainHash ?? previous?.chainHash
+    }
+    store.settings[merchant.id] = settings
+    return settings
+  })
 }
 
 export async function createProduct(
@@ -284,14 +312,14 @@ export async function createProduct(
   product.chainHash = await registerCatalogProduct({
     merchant: merchant.publicKey,
     productId: product.id,
-    price: product.price,
+    price: contractOfferPrice(product),
     stock: product.stock,
     active: product.active,
     promo: product.promo,
   })
-  const store = await loadEventStore()
-  store.products.unshift(product)
-  await saveEventStore(store)
+  await updateEventStore((store) => {
+    store.products.unshift(product)
+  })
   return product
 }
 
@@ -303,11 +331,13 @@ export async function updateProduct(
   if (!id) {
     throw new AuthError('Falta el producto', 400)
   }
-  const store = await loadEventStore()
-  const product = store.products.find((row) => row.id === id && row.merchantId === merchantId)
-  if (!product) {
+  const current = (await loadEventStore()).products.find(
+    (row) => row.id === id && row.merchantId === merchantId,
+  )
+  if (!current) {
     throw new AuthError('Producto no encontrado', 404)
   }
+  const product: EventProduct = { ...current }
   if (input.name !== undefined) {
     product.name = requireName(input.name)
   }
@@ -343,32 +373,45 @@ export async function updateProduct(
     throw new AuthError('La barra no tiene cuenta en Stellar', 404)
   }
   product.chainHash = await syncCatalogProduct(merchant.publicKey, product)
-  await saveEventStore(store)
-  return product
+  return updateEventStore((store) => {
+    const index = store.products.findIndex(
+      (row) => row.id === id && row.merchantId === merchantId,
+    )
+    if (index === -1) {
+      throw new AuthError('Producto no encontrado', 404)
+    }
+    store.products[index] = product
+    return product
+  })
 }
 
 export async function deleteProduct(merchantId: string, productId: string): Promise<void> {
-  const store = await loadEventStore()
-  const index = store.products.findIndex(
+  const product = (await loadEventStore()).products.find(
     (row) => row.id === productId && row.merchantId === merchantId,
   )
-  if (index === -1) {
+  if (!product) {
     throw new AuthError('Producto no encontrado', 404)
   }
-  const product = store.products[index]
   const merchant = await findUserById(merchantId)
   if (merchant?.publicKey && (await catalogProductExists(merchant.publicKey, product.id))) {
-    product.chainHash = await updateCatalogOffer({
+    await updateCatalogOffer({
       merchant: merchant.publicKey,
       productId: product.id,
-      price: product.price,
+      price: contractOfferPrice(product),
       stock: product.stock,
       active: false,
       promo: product.promo,
     })
   }
-  store.products.splice(index, 1)
-  await saveEventStore(store)
+  await updateEventStore((store) => {
+    const index = store.products.findIndex(
+      (row) => row.id === productId && row.merchantId === merchantId,
+    )
+    if (index === -1) {
+      throw new AuthError('Producto no encontrado', 404)
+    }
+    store.products.splice(index, 1)
+  })
 }
 
 export async function placeOrder(
@@ -391,11 +434,11 @@ export async function placeOrder(
 
   const stored = (await loadEventStore()).settings[merchantId]
   const settings = stored ? normalizeSettings(stored) : undefined
-  if (settings && !settings.active) {
+  if (settings && !settings.active && !localTestEventVisible(merchant.email)) {
     throw new AuthError('Este evento no está activo ahora', 404)
   }
 
-  const reserved = await reserveStock(merchantId, rawItems)
+  const reserved = applyEventCharge(await reserveStock(merchantId, rawItems))
   try {
     requireFrozenUsdcRate(reserved.asset, settings)
   } catch (error) {
@@ -416,36 +459,51 @@ export async function placeOrder(
         treasury,
       })
       if (hash && hash !== settings?.chainHash) {
-        const store = await loadEventStore()
-        const row = store.settings[merchantId]
-        if (row) {
-          row.chainHash = hash
-          await saveEventStore(store)
-        }
+        await updateEventStore((store) => {
+          const row = store.settings[merchantId]
+          if (row) {
+            row.chainHash = hash
+          }
+        })
       }
+      const catalogHashes: Array<{ productId: string; hash: string }> = []
       const fresh = await loadEventStore()
-      let wroteCatalog = false
       for (const line of reserved.stockDelta) {
         const product = fresh.products.find((row) => row.id === line.productId)
         if (!product) {
           throw new AuthError('Un producto ya no está disponible', 400)
         }
-        if (await catalogProductExists(merchant.publicKey, product.id)) {
-          continue
-        }
-        product.chainHash = await registerCatalogProduct({
+        const offer = {
           merchant: merchant.publicKey,
           productId: product.id,
-          price: product.price,
+          price: contractOfferPrice(product),
           stock: product.stock + line.qty,
           active: true,
           promo: product.promo,
+        }
+        const offerHash = await ensureCatalogOffer({
+          ...offer,
+          knownOnChain: Boolean(product.chainHash),
         })
-        wroteCatalog = true
+        if (!offerHash) {
+          continue
+        }
+        catalogHashes.push({ productId: product.id, hash: offerHash })
       }
-      if (wroteCatalog) {
-        await saveEventStore(fresh)
+      if (catalogHashes.length > 0) {
+        await updateEventStore((store) => {
+          for (const row of catalogHashes) {
+            const product = store.products.find((item) => item.id === row.productId)
+            if (product) {
+              product.chainHash = row.hash
+            }
+          }
+        })
       }
+      await ensureEventUsdcAccounts(
+        merchant.id,
+        split.feeBps > 0 ? (split.feeAccount ?? '') : '',
+      )
       return checkoutSale({
         customerSecret: await secretKeyForUser(customer.id),
         merchant: merchant.publicKey,
@@ -491,6 +549,54 @@ export async function listMerchantOrders(merchantId: string) {
     .filter((order) => order.merchantId === merchantId)
     .slice(0, 80)
     .map((order) => publicOrder(order, false))
+}
+
+/** Ventas y stock para el sistema de pagos a proveedores. Sin tokens de retiro ni fotos. */
+export async function settlementSnapshot(merchantId?: string) {
+  const store = await loadEventStore()
+  const wanted = merchantId?.trim()
+  const sales = store.orders
+    .filter((order) => !wanted || order.merchantId === wanted)
+    .filter((order) => order.status !== 'cancelled')
+    .map((order) => ({
+      id: order.id,
+      merchantId: order.merchantId,
+      merchantName: order.merchantName,
+      customerId: order.customerId,
+      customerEmail: order.customerEmail,
+      orderNumber: order.orderNumber,
+      items: order.items.map((item) => ({
+        productId: item.productId,
+        name: item.name,
+        qty: item.qty,
+        unitPrice: item.unitPrice,
+        lineTotal: item.lineTotal,
+        unavailable: Boolean(item.unavailable),
+      })),
+      total: order.total,
+      net: order.net ?? order.total,
+      asset: order.asset,
+      status: order.status,
+      confirmed: order.status === 'completed',
+      stellarHash: order.stellarHash,
+      createdAt: order.createdAt,
+      readyAt: order.readyAt,
+      completedAt: order.completedAt,
+    }))
+  const products = store.products
+    .filter((product) => !wanted || product.merchantId === wanted)
+    .map((product) => ({
+      id: product.id,
+      merchantId: product.merchantId,
+      name: product.name,
+      price: product.price,
+      asset: product.asset,
+      stock: product.stock,
+      active: product.active,
+      pickupLabel: product.pickupLabel,
+      updatedAt: product.updatedAt,
+    }))
+  return { sales, products, asOf: new Date().toISOString() }
 }
 
 export async function markOrderReady(merchantId: string, orderId: string) {
@@ -782,7 +888,7 @@ export async function resolveUnavailableOrder(
         row.id === replacementId &&
         row.merchantId === order.merchantId &&
         row.active &&
-        row.asset === order.asset &&
+        sameEventAsset(row.asset, order.asset) &&
         row.id !== productId,
     )
     if (!replacement) {
@@ -803,14 +909,14 @@ export async function resolveUnavailableOrder(
     if (!replacement) {
       return []
     }
-    const line = lineTotal(replacement, missing.qty)
+    const priced = priceLine(replacement, missing.qty)
     return [
       {
         productId: replacement.id,
         name: replacement.name,
         qty: missing.qty,
-        unitPrice: replacement.price,
-        lineTotal: line === 0 ? '0' : formatAmount(line),
+        unitPrice: priced.unitPrice,
+        lineTotal: priced.lineTotal,
         promoLabel: replacement.promo?.label,
       },
     ]
@@ -824,16 +930,32 @@ export async function resolveUnavailableOrder(
   let revised: { hash: string; gross: bigint }
   if (order.saleId && /^\d+$/.test(order.saleId)) {
     try {
-      revised = await withMerchantLock(merchant.publicKey, async () =>
-        reviseSale({
+      revised = await withMerchantLock(merchant.publicKey, async () => {
+        if (usdcEventEnabled()) {
+          for (const row of nextItems) {
+            const product = store.products.find((item) => item.id === row.productId)
+            if (!product) {
+              continue
+            }
+            await updateCatalogOffer({
+              merchant: merchant.publicKey,
+              productId: product.id,
+              price: row.unitPrice,
+              stock: product.stock,
+              active: product.active,
+              promo: product.promo,
+            })
+          }
+        }
+        return reviseSale({
           customerSecret: await secretKeyForUser(customer.id),
           merchantSecret: await secretKeyForUser(merchant.id),
           treasurySecret,
           asset: order.asset,
           saleId: BigInt(order.saleId ?? '0'),
           lines,
-        }),
-      )
+        })
+      })
     } catch (error) {
       const closed =
         error instanceof AuthError && /ya se reembolsó/i.test(error.message)
@@ -861,33 +983,34 @@ export async function resolveUnavailableOrder(
     })
   }
 
-  const fresh = await loadEventStore()
-  const current = fresh.orders.find((row) => row.id === order.id)
-  if (!current) {
-    throw new AuthError('Pedido no encontrado', 404)
-  }
-  if (replacement) {
-    const catalogProduct = fresh.products.find((row) => row.id === replacement.id)
-    if (catalogProduct) {
-      catalogProduct.stock = Math.max(0, catalogProduct.stock - missing.qty)
-      catalogProduct.updatedAt = new Date().toISOString()
+  const current = await updateEventStore((fresh) => {
+    const row = fresh.orders.find((item) => item.id === order.id)
+    if (!row) {
+      throw new AuthError('Pedido no encontrado', 404)
     }
-  }
-  current.items = nextItems
-  const total = stroopsToAmount(revised.gross)
-  current.total = total
-  const settled = splitFrozen(total, current.feeBps ?? 0, current.feeAccount ?? '')
-  current.fee = settled.fee
-  current.net = settled.net
-  const stillMissing = nextItems.some((row) => row.unavailable)
-  if (nextItems.length === 0) {
-    current.status = 'cancelled'
-  } else if (!stillMissing) {
-    current.status = current.resumeStatus ?? 'preparing'
-  } else {
-    current.status = 'awaiting_choice'
-  }
-  await saveEventStore(fresh)
+    if (replacement) {
+      const catalogProduct = fresh.products.find((item) => item.id === replacement.id)
+      if (catalogProduct) {
+        catalogProduct.stock = Math.max(0, catalogProduct.stock - missing.qty)
+        catalogProduct.updatedAt = new Date().toISOString()
+      }
+    }
+    row.items = nextItems
+    const total = stroopsToAmount(revised.gross)
+    row.total = total
+    const settled = splitFrozen(total, row.feeBps ?? 0, row.feeAccount ?? '')
+    row.fee = settled.fee
+    row.net = settled.net
+    const stillMissing = nextItems.some((item) => item.unavailable)
+    if (nextItems.length === 0) {
+      row.status = 'cancelled'
+    } else if (!stillMissing) {
+      row.status = row.resumeStatus ?? 'preparing'
+    } else {
+      row.status = 'awaiting_choice'
+    }
+    return row
+  })
   const refunded = decimalToStroops(order.total) - revised.gross
   const message =
     nextItems.length === 0
@@ -898,6 +1021,28 @@ export async function resolveUnavailableOrder(
           ? `Listo. Se cobraron ${stroopsToAmount(-refunded)} ${order.asset} más por el cambio.`
           : 'Listo. El cambio quedó por el mismo precio.'
   return { order: publicOrder(current, true), hash: revised.hash, message }
+}
+
+async function ensureEventUsdcAccounts(merchantId: string, feeAccount: string) {
+  if (!usdcEventEnabled()) {
+    return
+  }
+  try {
+    await ensureUsdcTrustline(await secretKeyForUser(merchantId))
+    if (!feeAccount) {
+      return
+    }
+    const treasury = await findUserByPublicKey(feeAccount)
+    if (!treasury || treasury.id === merchantId) {
+      return
+    }
+    await ensureUsdcTrustline(await secretKeyForUser(treasury.id))
+  } catch (error) {
+    if (error instanceof AuthError) {
+      throw error
+    }
+    throw new AuthError('La barra todavía no puede recibir los dólares de esta venta.', 400)
+  }
 }
 
 async function treasurySecretFor(address: string): Promise<string | undefined> {
@@ -950,11 +1095,19 @@ type ReservedCart = {
   stockDelta: Array<{ productId: string; qty: number }>
 }
 
+/** Precio que guarda el contrato. En esta noche es USDC, no el 1.5 de la carta. */
+function contractOfferPrice(product: { price: string; asset: string }): string {
+  if (!usdcEventEnabled()) {
+    return product.price
+  }
+  return crcToUsdc(catalogCrc(product.price, product.asset))
+}
+
 async function syncCatalogProduct(merchant: string, product: EventProduct): Promise<string> {
   const args = {
     merchant,
     productId: product.id,
-    price: product.price,
+    price: contractOfferPrice(product),
     stock: product.stock,
     active: product.active,
     promo: product.promo,
@@ -970,7 +1123,14 @@ async function reserveStock(
   merchantId: string,
   rawItems: unknown[],
 ): Promise<ReservedCart> {
-  const store = await loadEventStore()
+  return updateEventStore((store) => reserveStockInStore(store, merchantId, rawItems))
+}
+
+function reserveStockInStore(
+  store: EventStoreData,
+  merchantId: string,
+  rawItems: unknown[],
+): ReservedCart {
   const qtyByProduct = new Map<string, number>()
   for (const raw of rawItems) {
     if (!raw || typeof raw !== 'object') {
@@ -1056,8 +1216,6 @@ async function reserveStock(
     total += line
   }
 
-  await saveEventStore(store)
-
   return {
     merchantId,
     orderNumber: '',
@@ -1070,14 +1228,14 @@ async function reserveStock(
 }
 
 async function restoreStock(delta: Array<{ productId: string; qty: number }>) {
-  const store = await loadEventStore()
-  for (const item of delta) {
-    const product = store.products.find((row) => row.id === item.productId)
-    if (product) {
-      product.stock += item.qty
+  await updateEventStore((store) => {
+    for (const item of delta) {
+      const product = store.products.find((row) => row.id === item.productId)
+      if (product) {
+        product.stock += item.qty
+      }
     }
-  }
-  await saveEventStore(store)
+  })
 }
 
 async function commitOrder(input: {
@@ -1371,6 +1529,9 @@ export async function eventStorageStatus(): Promise<{
   if (await eventsPostgresReady()) {
     return { backend: 'postgres', postgresOnly: true }
   }
+  if ((process.env.DATABASE_URL ?? '').trim()) {
+    return { backend: 'postgres', postgresOnly: false }
+  }
   const kv = Boolean(
     (process.env.KV_REST_API_URL ?? process.env.UPSTASH_REDIS_REST_URL ?? '').trim() &&
       (process.env.KV_REST_API_TOKEN ?? process.env.UPSTASH_REDIS_REST_TOKEN ?? '').trim(),
@@ -1387,6 +1548,38 @@ export async function latestFrozenRate(): Promise<EventSettings | undefined> {
   return Object.values(store.settings)
     .filter((row) => row.crcPerUsd && row.rateRecordedAt)
     .sort((a, b) => (b.rateRecordedAt ?? '').localeCompare(a.rateRecordedAt ?? ''))[0]
+}
+
+function priceLine(product: EventProduct, qty: number): { unitPrice: string; lineTotal: string } {
+  if (!usdcEventEnabled()) {
+    const line = lineTotal(product, qty)
+    return { unitPrice: product.price, lineTotal: line === 0 ? '0' : formatAmount(line) }
+  }
+  const charge = chargeForProduct({
+    price: product.price,
+    asset: product.asset,
+    qty,
+    promo: product.promo,
+  })
+  return { unitPrice: charge.unitUsdc, lineTotal: charge.lineUsdc }
+}
+
+function applyEventCharge(reserved: ReservedCart): ReservedCart {
+  if (!usdcEventEnabled()) {
+    return reserved
+  }
+  let total = 0n
+  const items = reserved.items.map((item) => {
+    const unitUsdc = crcToUsdc(catalogCrc(item.unitPrice, reserved.asset))
+    const paid =
+      Number(item.unitPrice) > 0 ? Number(item.lineTotal) / Number(item.unitPrice) : 0
+    const lineUsdc = scaleUsdc(unitUsdc, paid)
+    if (lineUsdc !== '0') {
+      total += amountToStroops(lineUsdc)
+    }
+    return { ...item, unitPrice: unitUsdc, lineTotal: lineUsdc }
+  })
+  return { ...reserved, items, asset: 'USDC', total: formatStroops(total) }
 }
 
 function lineTotal(product: EventProduct, qty: number): number {
@@ -1433,8 +1626,8 @@ function requireName(value: unknown): string {
 
 function requirePrice(value: unknown): string {
   const amount = Number(value)
-  if (!Number.isFinite(amount) || amount <= 0) {
-    throw new AuthError('El precio debe ser mayor a 0', 400)
+  if (!Number.isFinite(amount) || amount < 0) {
+    throw new AuthError('El precio debe ser 0 o más', 400)
   }
   return formatAmount(amount)
 }
@@ -1709,8 +1902,11 @@ function stroopsToAmount(stroops: bigint): string {
 }
 
 function formatAmount(value: number): string {
-  if (!Number.isFinite(value) || value <= 0) {
+  if (!Number.isFinite(value) || value < 0) {
     throw new AuthError('El total del pedido no es válido', 400)
+  }
+  if (value === 0) {
+    return '0'
   }
   const [whole, fraction = ''] = value.toFixed(7).split('.')
   if (!fraction.replace(/0+$/, '')) {

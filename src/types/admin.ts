@@ -32,12 +32,37 @@ export type AdminCustomerRow = {
   payments: AdminPayment[]
 }
 
+export type PilotBalanceRow = {
+  email: string
+  role: string
+  publicKey: string
+  guestDemo: boolean
+  rojos: string
+  usdc: string
+  xlm: string
+}
+
+export type PilotOpeningRow = {
+  email: string
+  role: string
+  publicKey: string
+  guestDemo: boolean
+  createdAt: string
+}
+
+export type PilotLedger = {
+  startedAt: string | null
+  funded: PilotBalanceRow[]
+  openings: PilotOpeningRow[]
+}
+
 export type AdminOverview = {
   distributorPublicKey: string
   merchants: AdminMerchantRow[]
   customers: AdminCustomerRow[]
   merchantSalesTotal: TokenTotals
   finance: AdminFinance
+  pilot: PilotLedger
 }
 
 export type AdminMonthPoint = {

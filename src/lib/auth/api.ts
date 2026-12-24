@@ -49,8 +49,23 @@ export async function resetPassword(input: {
   return postJson('/api/auth/reset-password', input)
 }
 
+export async function changePassword(input: {
+  currentPassword: string
+  password: string
+}): Promise<{ message: string }> {
+  return postJson('/api/auth/change-password', input)
+}
+
 export async function logoutUser(): Promise<void> {
-  await request('/api/auth/logout', { method: 'POST' })
+  const response = await fetch('/api/auth/logout', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  })
+  if (!response.ok) {
+    throw new AuthApiError('No se pudo cerrar la sesión en el servidor', response.status)
+  }
 }
 
 export async function fetchSession(): Promise<AppUser | null> {

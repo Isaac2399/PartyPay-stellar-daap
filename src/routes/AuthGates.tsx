@@ -11,7 +11,7 @@ export function ProtectedRoute() {
   }
 
   if (!user) {
-    return <Navigate to="/login" replace />
+    return <Navigate to="/iniciar" replace />
   }
 
   return <Outlet />
@@ -35,7 +35,7 @@ export function ConsumerRoute() {
   }
 
   if (!user) {
-    return <Navigate to="/login" replace />
+    return <Navigate to="/iniciar" replace />
   }
 
   if (isEventStaffRole(user.role)) {

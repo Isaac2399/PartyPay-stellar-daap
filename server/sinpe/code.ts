@@ -12,9 +12,38 @@ export const SINPE_CODE_TTL_MS = 5 * 60 * 1000
 /** Historial para emparejar SMS que llegaron con un código ya vencido. */
 export const SINPE_CODE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 
+/** Número que ve el cliente y al que tiene que llegar el SMS. */
+export const BALLENA_VIBES_SINPE_PHONE = '70095505'
+
 export function sinpeReceivePhone(): string {
-  const digits = (process.env.SINPE_RECEIVE_PHONE ?? '').replace(/\D/g, '')
-  return digits || '70095505'
+  // Fijo a propósito: un SINPE_RECEIVE_PHONE viejo (86266696) no puede cambiar el número.
+  return BALLENA_VIBES_SINPE_PHONE
+}
+
+/** Teléfono destino si el texto del banco lo trae. El SMS corto del celular no lo trae. */
+export function sinpeDestinationPhone(message: string): string | undefined {
+  const match = message.match(/tel[eé]fono\s+destino\s*[:.]?\s*(\+?\d[\d\s-]{7,16})/i)
+  if (!match?.[1]) {
+    return undefined
+  }
+  const digits = normalizePhoneDigits(match[1])
+  if (digits.startsWith('506') && digits.length === 11) {
+    return digits.slice(3)
+  }
+  return digits || undefined
+}
+
+export function sinpeDestinationMatches(message: string, phone = sinpeReceivePhone()): boolean {
+  const destination = sinpeDestinationPhone(message)
+  if (!destination) {
+    return true
+  }
+  const expected = normalizePhoneDigits(phone)
+  return (
+    destination === expected ||
+    destination.endsWith(expected) ||
+    expected.endsWith(destination)
+  )
 }
 
 /**

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { postgresReady, withDb, withDbTransaction } from '../db/client.js'
@@ -22,7 +23,17 @@ import type {
 } from './types.js'
 
 const SINPE_FILE = join('data', 'sinpe.json')
+const RECEIPTS_FILE = join('data', 'sinpe-claim-receipts.json')
 const KV_KEY = 'stellar-web-app:sinpe'
+const RECEIPTS_KV_KEY = 'stellar-web-app:sinpe-claim-receipts'
+
+type ClaimReceiptRecord = {
+  id: string
+  referenceKey: string
+  userId: string
+  image: string
+  createdAt: string
+}
 
 export async function claimUnderpaidSinpe(input: {
   referenceId: string
@@ -406,6 +417,105 @@ function normalizeStore(store: SinpeStoreData): SinpeStoreData {
 
 function normalizeReference(value: string): string {
   return value.trim()
+}
+
+/** Guarda la foto que el cliente adjuntó al reclamar, aunque el reclamo se rechace. */
+export async function saveClaimReceipt(input: {
+  referenceId: string
+  userId: string
+  image: string
+}): Promise<void> {
+  const referenceKey = normalizeReference(input.referenceId)
+  if (!referenceKey || !input.image) {
+    return
+  }
+  const row: ClaimReceiptRecord = {
+    id: randomUUID(),
+    referenceKey,
+    userId: input.userId,
+    image: input.image,
+    createdAt: new Date().toISOString(),
+  }
+  if (await postgresReady()) {
+    await withDb((sql) =>
+      sql.query(
+        `INSERT INTO sinpe_claim_receipts (id, reference_key, user_id, image, created_at)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [row.id, row.referenceKey, row.userId, row.image, row.createdAt],
+      ),
+    )
+    return
+  }
+  const rows = await loadClaimReceipts()
+  rows.unshift(row)
+  await saveClaimReceipts(rows)
+}
+
+/** Última foto de comprobante por número de referencia. */
+export async function latestClaimReceipts(
+  referenceIds: string[],
+): Promise<Map<string, string>> {
+  const keys = [...new Set(referenceIds.map(normalizeReference).filter(Boolean))]
+  const images = new Map<string, string>()
+  if (keys.length === 0) {
+    return images
+  }
+  if (await postgresReady()) {
+    const result = await withDb((sql) =>
+      sql.query<{ reference_key: string; image: string }>(
+        `SELECT DISTINCT ON (reference_key) reference_key, image
+         FROM sinpe_claim_receipts
+         WHERE reference_key = ANY($1::text[])
+         ORDER BY reference_key, created_at DESC`,
+        [keys],
+      ),
+    )
+    for (const row of result.rows) {
+      images.set(row.reference_key, row.image)
+    }
+    return images
+  }
+  const rows = await loadClaimReceipts()
+  for (const row of rows) {
+    if (keys.includes(row.referenceKey) && !images.has(row.referenceKey)) {
+      images.set(row.referenceKey, row.image)
+    }
+  }
+  return images
+}
+
+async function loadClaimReceipts(): Promise<ClaimReceiptRecord[]> {
+  if (kvConfigured()) {
+    const raw = await kvCommand<string | ClaimReceiptRecord[] | null>(['GET', RECEIPTS_KV_KEY])
+    if (!raw) {
+      return []
+    }
+    const parsed = typeof raw === 'string' ? (JSON.parse(raw) as unknown) : raw
+    return Array.isArray(parsed) ? (parsed as ClaimReceiptRecord[]) : []
+  }
+  if (process.env.VERCEL) {
+    return []
+  }
+  if (!existsSync(RECEIPTS_FILE)) {
+    return []
+  }
+  const parsed = JSON.parse(readFileSync(RECEIPTS_FILE, 'utf8')) as unknown
+  return Array.isArray(parsed) ? (parsed as ClaimReceiptRecord[]) : []
+}
+
+async function saveClaimReceipts(rows: ClaimReceiptRecord[]): Promise<void> {
+  if (kvConfigured()) {
+    await kvCommand(['SET', RECEIPTS_KV_KEY, JSON.stringify(rows)])
+    return
+  }
+  if (process.env.VERCEL) {
+    throw new AuthError(
+      'En Vercel hace falta la base para guardar la foto del comprobante.',
+      503,
+    )
+  }
+  mkdirSync(dirname(RECEIPTS_FILE), { recursive: true })
+  writeFileSync(RECEIPTS_FILE, JSON.stringify(rows), 'utf8')
 }
 
 function kvConfigured(): boolean {

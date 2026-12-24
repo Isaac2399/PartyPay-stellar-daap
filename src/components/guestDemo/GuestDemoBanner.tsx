@@ -15,7 +15,7 @@ export function GuestDemoBanner() {
     setError(null)
     try {
       await resetGuestDemo()
-      navigate('/login', { replace: true })
+      navigate('/iniciar', { replace: true })
     } catch (err) {
       setError(readableError(err))
       setBusy(false)

@@ -63,6 +63,11 @@ import {
 
 loadLocalEnv()
 
+function isRetiredSmsWebhook(path: string): boolean {
+  const bare = (path.split('?')[0] ?? path).replace(/\/$/, '')
+  return bare === '/api/payments/sinpe-sms-webhook' || bare.endsWith('/sinpe-sms-webhook')
+}
+
 function isAuthError(error: unknown): error is AuthError {
   if (error instanceof AuthError) {
     return true
@@ -82,12 +87,23 @@ export async function dispatchApi(input: {
   authorization?: string
   apiKey?: string
   clientIp?: string
+  userAgent?: string
   body: Record<string, unknown>
   rawBody?: string
   webhookId?: string
   webhookTimestamp?: string
   webhookSignature?: string
-}): Promise<{ status: number; body: unknown; setCookie?: string | string[] }> {
+}): Promise<{ status: number; body: unknown; setCookie?: string | string[]; redirect?: string }> {
+  if (isRetiredSmsWebhook(input.path)) {
+    return {
+      status: 410,
+      body: {
+        ok: false,
+        status: 'disabled',
+        hint: 'Los depósitos entran solo por correo. Este webhook de SMS ya no acredita.',
+      },
+    }
+  }
   try {
     return await route(input)
   } catch (error) {
@@ -113,12 +129,13 @@ async function route(input: {
   authorization?: string
   apiKey?: string
   clientIp?: string
+  userAgent?: string
   body: Record<string, unknown>
   rawBody?: string
   webhookId?: string
   webhookTimestamp?: string
   webhookSignature?: string
-}): Promise<{ status: number; body: unknown; setCookie?: string | string[] }> {
+}): Promise<{ status: number; body: unknown; setCookie?: string | string[]; redirect?: string }> {
   await ensureDevSuperAdmin()
   await ensureDevEventStaff()
   const path = (input.path.split('?')[0] ?? input.path).replace(/\/$/, '') || '/'

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { fieldClass } from '@/components/auth/AuthLayout'
 import { ErrorModal } from '@/components/feedback/ErrorModal'
 import { readableError } from '@/lib/auth/readableError'
+import { QrScanLog } from '@/components/event/QrScanLog'
 import { fetchAdminScreen, mutateAdminScreen } from '@/lib/events/api'
 import { compressSponsorLogo, prepareScreenClip } from '@/lib/events/screenMedia'
 import type { EventScreenLibrary } from '@/types/event'
@@ -140,6 +141,7 @@ export function EventScreenPanel({ merchantId }: { merchantId: string }) {
 
   return (
     <div className="space-y-4">
+      <QrScanLog />
       <section className="space-y-3 rounded-[24px] bg-app-card p-4">
         <h2 className="text-[17px] font-semibold">Patrocinadores en la TV</h2>
         <p className="text-xs text-app-muted">

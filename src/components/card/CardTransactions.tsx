@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { LoadingHint } from '@/components/feedback/LoadingHint'
 import { Ban, ExternalLink, Inbox, Store } from 'lucide-react'
 import type { CardAuthorization } from '@/lib/cards/types'
 import { formatAmount } from '@/lib/stellar/useAccountBalances'
@@ -26,9 +27,7 @@ export function CardTransactions({
       <h2 className="text-[17px] font-semibold">Movimientos de la tarjeta</h2>
       <div className="overflow-hidden rounded-[24px] bg-app-card">
         {loading && items.length === 0 ? (
-          <p className="px-4 py-8 text-center text-sm text-app-muted">
-            Cargando cargos…
-          </p>
+          <LoadingHint className="justify-center px-4 py-8" label="Cargando cargos…" />
         ) : null}
 
         {!loading && items.length === 0 ? (

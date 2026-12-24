@@ -55,6 +55,26 @@ body::before {
   -webkit-overflow-scrolling: touch;
 }
 
+.app-main {
+  padding-bottom: max(7rem, calc(env(safe-area-inset-bottom) + 5.5rem));
+}
+
+@media (min-width: 1024px) {
+  .app-main {
+    padding-bottom: 3rem;
+  }
+}
+
+.event-pay {
+  bottom: max(6.5rem, calc(env(safe-area-inset-bottom) + 5rem));
+}
+
+@media (min-width: 1024px) {
+  .event-pay {
+    bottom: 1.5rem;
+  }
+}
+
 .app-surface input,
 .app-surface select,
 .app-surface textarea {
@@ -233,157 +253,63 @@ body::before {
   display: none;
 }
 
-.halloween-scene {
-  pointer-events: none;
+.beer-promo {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(94, 224, 181, 0.28), transparent 58%),
+    #0a0a0a;
+}
+
+.beer-glow {
+  text-shadow: 0 0 22px rgba(94, 224, 181, 0.55);
+}
+
+.beer-qr {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.beer-ring {
   position: absolute;
-  inset: 0;
-  z-index: 0;
-  overflow: hidden;
-  color: #1a1024;
+  inset: -0.7vw;
+  border-radius: 1.6rem;
+  border: 4px solid rgba(94, 224, 181, 0.9);
+  animation: beer-pulse 1.8s ease-out infinite;
 }
 
-.halloween-scene .web {
-  position: absolute;
-  width: 18rem;
-  height: 18rem;
-  opacity: 0.9;
-  animation: web-sway 7s ease-in-out infinite;
+.beer-ring-late {
+  animation-delay: 0.7s;
 }
 
-.halloween-scene .web-tl {
-  top: -12rem;
-  left: -12rem;
-  transform-origin: 38% 38%;
+.beer-bob {
+  animation: beer-bob 1.4s ease-in-out infinite;
 }
 
-.halloween-scene .web-tr {
-  top: -12rem;
-  right: -12rem;
-  transform-origin: 62% 38%;
-  animation-delay: -2.4s;
-}
-
-.spider-line {
-  position: absolute;
-  top: 0;
-  left: 46%;
-  width: 2px;
-  height: 6.5rem;
-  background: #1a1024;
-  transform-origin: top center;
-  animation: thread-swing 5.5s ease-in-out infinite;
-}
-
-.spider-bug {
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  width: 2.4rem;
-  height: 2.15rem;
-  margin-left: -1.2rem;
-}
-
-.vampire {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 7rem;
-  height: auto;
-  aspect-ratio: 494 / 242;
-  filter: drop-shadow(0 10px 8px rgba(26, 16, 36, 0.12));
-  will-change: transform;
-}
-
-.vampire img {
-  transform-origin: center;
-  animation: bat-flap 0.38s ease-in-out infinite alternate;
-}
-
-@keyframes bat-flap {
-  from {
-    transform: scaleY(1);
+@keyframes beer-pulse {
+  0% {
+    transform: scale(0.94);
+    opacity: 0.95;
   }
-  to {
-    transform: scaleY(0.68);
+  100% {
+    transform: scale(1.18);
+    opacity: 0;
   }
 }
 
-.vampire-1 {
-  width: 8.5rem;
-}
-
-.vampire-2 {
-  width: 5.5rem;
-}
-
-.vampire-3 {
-  width: 7rem;
-}
-
-@keyframes web-sway {
+@keyframes beer-bob {
   0%,
   100% {
-    transform: rotate(-3deg);
+    transform: translateY(0);
   }
   50% {
-    transform: rotate(4deg);
-  }
-}
-
-@keyframes thread-swing {
-  0%,
-  100% {
-    transform: rotate(-8deg);
-  }
-  50% {
-    transform: rotate(10deg);
-  }
-}
-
-@media (min-width: 1536px) {
-  .halloween-scene .web {
-    width: 24rem;
-    height: 24rem;
-  }
-
-  .halloween-scene .web-tl,
-  .halloween-scene .web-tr {
-    top: -16rem;
-  }
-
-  .halloween-scene .web-tl {
-    left: -16rem;
-  }
-
-  .halloween-scene .web-tr {
-    right: -16rem;
-  }
-
-  .vampire-1 {
-    width: 12rem;
-  }
-
-  .vampire-2 {
-    width: 8rem;
-  }
-
-  .vampire-3 {
-    width: 10rem;
+    transform: translateY(5px);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .halloween-scene .web,
-  .spider-line {
+  .beer-ring,
+  .beer-bob {
     animation: none;
-  }
-
-  .vampire img {
-    animation: none;
-  }
-
-  .vampire {
-    opacity: 0.35;
   }
 }
 

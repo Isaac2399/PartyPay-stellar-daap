@@ -23,6 +23,8 @@ export type UnassignedDeposit = {
   stellarHash?: string
   resolvedByAdminId?: string
   resolvedAt?: string
+  /** Foto del comprobante que el cliente adjuntó al reclamar. No vive en la fila del depósito. */
+  claimReceiptImage?: string
   createdAt: string
   updatedAt: string
 }

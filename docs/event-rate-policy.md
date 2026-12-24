@@ -15,4 +15,4 @@ Esta es la primera tarea de la semana 1 del SOW. Congelar la tasa no cuenta como
 
 - No usa la tasa implícita de las noches del 12 y del 17 de diciembre. Esas noches no guardaron un timestamp de Reflector.
 - No convierte un hash de diciembre en evidencia del Instaward.
-- No mueve todavía los pedidos de KV a PostgreSQL. Esa es la tercera tarea de la semana 1.
+- Los pedidos y cierres se leen de PostgreSQL cuando la migración está marcada.

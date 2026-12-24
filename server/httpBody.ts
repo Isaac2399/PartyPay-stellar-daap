@@ -1,6 +1,6 @@
 import { recoverBrokenJsonSms } from './sinpe/webhookPayload.js'
 
-/** Accept JSON, form-urlencoded, or a raw SMS string from SMS Forwarder. */
+/** Accept JSON or form-urlencoded. A raw bank notice is kept as message text. */
 export function decodeHttpBody(raw: string): Record<string, unknown> {
   const trimmed = raw.trim()
   if (!trimmed) {

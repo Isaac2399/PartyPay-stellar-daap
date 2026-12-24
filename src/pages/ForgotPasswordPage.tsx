@@ -44,7 +44,7 @@ export default function ForgotPasswordPage() {
             </a>
           ) : null}
           <Link
-            to="/login"
+            to="/iniciar"
             className="block text-center text-sm font-medium text-app-accent"
           >
             Volver a iniciar sesión
@@ -97,7 +97,7 @@ export default function ForgotPasswordPage() {
         {error ? <ErrorModal message={error} /> : null}
       </div>
       <p className="mt-6 text-center text-sm text-app-muted">
-        <Link to="/login" className="font-medium text-app-accent">
+        <Link to="/iniciar" className="font-medium text-app-accent">
           Volver a iniciar sesión
         </Link>
       </p>

@@ -117,31 +117,116 @@ export async function catalogProductExists(merchant: string, productId: string):
   if (knownProducts.has(key)) {
     return true
   }
-  const client = await adminClient()
-  const tx = await client.get_product({ merchant, product_id: productId })
-  const found = tx.result != null
-  if (found) {
-    knownProducts.add(key)
+  try {
+    const client = await adminClient()
+    const tx = await client.get_product({ merchant, product_id: productId })
+    const found = tx.result != null
+    if (found) {
+      knownProducts.add(key)
+    }
+    return found
+  } catch (error) {
+    if (duplicateProduct(error)) {
+      knownProducts.add(key)
+      return true
+    }
+    throw error
   }
-  return found
+}
+
+function duplicateProduct(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error)
+  return /ya está en el contrato|DuplicateProduct|#13\b/.test(message)
+}
+
+type CatalogView = {
+  price: bigint
+  active: boolean
+  discount_bps: number
+  buy_qty: number
+  get_qty: number
+}
+
+async function readCatalogOffer(
+  merchant: string,
+  productId: string,
+): Promise<CatalogView | null> {
+  try {
+    const client = await adminClient()
+    const tx = await client.get_product({ merchant, product_id: productId })
+    const row = tx.result as {
+      price?: bigint | number | string
+      active?: boolean
+      discount_bps?: number
+      discountBps?: number
+      buy_qty?: number
+      buyQty?: number
+      get_qty?: number
+      getQty?: number
+    } | null
+    if (!row || row.price == null) {
+      return null
+    }
+    return {
+      price: BigInt(row.price),
+      active: row.active !== false,
+      discount_bps: Number(row.discount_bps ?? row.discountBps ?? 0),
+      buy_qty: Number(row.buy_qty ?? row.buyQty ?? 0),
+      get_qty: Number(row.get_qty ?? row.getQty ?? 0),
+    }
+  } catch {
+    return null
+  }
+}
+
+/** Publica el precio que se va a cobrar. Si el producto ya está, lo actualiza. */
+export async function ensureCatalogOffer(
+  input: CatalogArgs & { knownOnChain?: boolean },
+): Promise<string> {
+  const offer = offerArgs(input)
+  const current = await readCatalogOffer(input.merchant, input.productId)
+  if (
+    current &&
+    current.price === offer.price &&
+    current.active === input.active &&
+    current.discount_bps === offer.discount_bps &&
+    current.buy_qty === offer.buy_qty &&
+    current.get_qty === offer.get_qty
+  ) {
+    knownProducts.add(catalogKey(input.merchant, input.productId))
+    return ''
+  }
+  if (current || input.knownOnChain) {
+    return updateCatalogOffer(input)
+  }
+  return registerCatalogProduct(input)
 }
 
 export async function registerCatalogProduct(input: CatalogArgs): Promise<string> {
   const offer = offerArgs(input)
-  const hash = await send((client) =>
-    client.register_product(
-      {
-        merchant: input.merchant,
-        product_id: input.productId,
-        price: offer.price,
-        stock: offer.stock,
-        discount_bps: offer.discount_bps,
-        buy_qty: offer.buy_qty,
-        get_qty: offer.get_qty,
-      },
-      { timeoutInSeconds: 90 },
-    ),
-  )
+  let hash: string
+  try {
+    hash = await send((client) =>
+      client.register_product(
+        {
+          merchant: input.merchant,
+          product_id: input.productId,
+          price: offer.price,
+          stock: offer.stock,
+          discount_bps: offer.discount_bps,
+          buy_qty: offer.buy_qty,
+          get_qty: offer.get_qty,
+        },
+        { timeoutInSeconds: 90 },
+      ),
+    )
+  } catch (error) {
+    if (!duplicateProduct(error)) {
+      throw error
+    }
+    knownProducts.add(catalogKey(input.merchant, input.productId))
+    return updateCatalogOffer(input)
+  }
   knownProducts.add(catalogKey(input.merchant, input.productId))
   if (input.active) {
     return hash

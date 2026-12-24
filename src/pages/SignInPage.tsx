@@ -16,7 +16,7 @@ export default function SignInPage() {
         </Link>
       </p>
       <p className="mt-6 text-center text-sm">
-        <Link to="/login" className="font-medium text-app-accent">
+        <Link to="/iniciar" className="font-medium text-app-accent">
           Volver
         </Link>
       </p>
