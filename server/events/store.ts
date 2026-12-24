@@ -114,7 +114,15 @@ export async function eventsPostgresReady(): Promise<boolean> {
 }
 
 function emptyStore(): EventStoreData {
-  return { products: [], orders: [], counters: {}, settings: {}, closeouts: [], payouts: [] }
+  return {
+    products: [],
+    orders: [],
+    counters: {},
+    settings: {},
+    closeouts: [],
+    payouts: [],
+    rateLog: [],
+  }
 }
 
 function parseStore(raw: string): EventStoreData {

@@ -370,7 +370,19 @@ export function MerchantEventCatalog({
                   }${settings.rateFallbackUsed ? ' (respaldo)' : ''}`
                 : 'Todavía no está congelada. La carta muestra colones cuando la congelas.'}
             </p>
-            {!asAdmin ? (
+            {settings?.rateRecordedAt ? (
+              <p className="mt-1 text-xs text-app-muted">
+                Quedó fija el{' '}
+                {new Date(settings.rateRecordedAt).toLocaleString('es-CR', {
+                  timeZone: 'America/Costa_Rica',
+                })}
+                {settings.rateSourceId ? ` · ${settings.rateSourceId}` : ''}
+              </p>
+            ) : null}
+            {settings?.rateFallbackReason ? (
+              <p className="mt-1 text-xs text-app-muted">{settings.rateFallbackReason}</p>
+            ) : null}
+            {!settings?.crcPerUsd ? (
               <button
                 type="button"
                 className="mt-2 w-full rounded-xl bg-app-accent py-2 text-xs font-medium disabled:opacity-60"
@@ -378,7 +390,7 @@ export function MerchantEventCatalog({
                 onClick={() => {
                   setBusy(true)
                   setError(null)
-                  void freezeEventRate()
+                  void freezeEventRate(asAdmin ? merchantId : undefined)
                     .then((result) => {
                       setSettings(result.settings)
                       setMessage('Tasa congelada para este evento')
@@ -389,7 +401,11 @@ export function MerchantEventCatalog({
               >
                 Congelar tasa
               </button>
-            ) : null}
+            ) : (
+              <p className="mt-2 text-xs text-app-muted">
+                Esta tasa no se vuelve a leer durante el evento.
+              </p>
+            )}
           </div>
           <label className="grid gap-1 text-sm">
             Comisión por compra (%)

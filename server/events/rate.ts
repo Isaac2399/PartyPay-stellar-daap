@@ -51,6 +51,27 @@ export function roundRate(value: number): number {
   return Math.round(value * 10000) / 10000
 }
 
+export function rateAlreadyFrozen(
+  settings?: { crcPerUsd?: number } | null,
+): boolean {
+  return Boolean(settings?.crcPerUsd && settings.crcPerUsd > 0)
+}
+
+export function requireFrozenUsdcRate(
+  asset: string,
+  settings?: { crcPerUsd?: number } | null,
+): void {
+  if (asset.toUpperCase() !== 'USDC') {
+    return
+  }
+  if (!rateAlreadyFrozen(settings)) {
+    throw new AuthError(
+      'Congela la tasa del evento antes de cobrar en USDC. La carta tiene que mostrar colones.',
+      409,
+    )
+  }
+}
+
 export function crcFromUsdc(usdc: string, crcPerUsd: number): number {
   const amount = Number(usdc)
   if (!Number.isFinite(amount) || !Number.isFinite(crcPerUsd)) {

@@ -5,7 +5,15 @@ export const EVENTS_IMPORTED_KEY = 'events_imported_at'
 const EVENT_ROW_ID = 'bar'
 
 export function emptyEventStore(): EventStoreData {
-  return { products: [], orders: [], counters: {}, settings: {}, closeouts: [], payouts: [] }
+  return {
+    products: [],
+    orders: [],
+    counters: {},
+    settings: {},
+    closeouts: [],
+    payouts: [],
+    rateLog: [],
+  }
 }
 
 export function normalizeEventStore(raw: unknown): EventStoreData {
@@ -17,6 +25,7 @@ export function normalizeEventStore(raw: unknown): EventStoreData {
     settings: value?.settings && typeof value.settings === 'object' ? value.settings : {},
     closeouts: Array.isArray(value?.closeouts) ? value.closeouts : [],
     payouts: Array.isArray(value?.payouts) ? value.payouts : [],
+    rateLog: Array.isArray(value?.rateLog) ? value.rateLog : [],
   }
 }
 
