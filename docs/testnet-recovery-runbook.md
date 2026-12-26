@@ -20,10 +20,11 @@ Este ensayo se hace dentro de los 30 días posteriores al desembolso. Un ensayo 
 
 ## Publicar el WASM nuevo
 
-El contrato vivo `CC633M77TFTEUWK4X4R35DVUB2WXAP5WFN7ZBR2KI5BCFEMTBBX7A2S4` cobra y liquida en `checkout`. El código nuevo agrega `checkout_hold`, `settle_merchant` al cierre y `refund_unspent`.
+El contrato `CC633M77TFTEUWK4X4R35DVUB2WXAP5WFN7ZBR2KI5BCFEMTBBX7A2S4` cobra y liquida en `checkout`. No tiene `update_wasm`. El WASM con `checkout_hold`, `settle_merchant` al cierre y `refund_unspent` quedó en `CBO7RCF5CAFNTVJNXO6ILNRIDF7LIHUL5RTQ77ZTX2RG6OCDSGZQULWV`.
 
 1. Compilar el contrato.
-2. Subir el WASM con la llave admin.
-3. Llamar `update_wasm` para conservar la misma dirección.
-4. Encender `EVENT_SETTLE_ON_CLOSE=1` solo después de esa publicación.
-5. Hacer un cobro de prueba, un cierre y un reembolso, y guardar los tres hashes.
+2. Subir el WASM y crear el contrato nuevo con la llave admin.
+3. Registrar de nuevo la carta y la comisión de cada comercio en ese contrato.
+4. Cambiar `ESCROW_CONTRACT_ID` solo cuando esa carta ya esté publicada.
+5. Encender `EVENT_SETTLE_ON_CLOSE=1`.
+6. Hacer un cobro de prueba, un cierre y un reembolso, y guardar los tres hashes.

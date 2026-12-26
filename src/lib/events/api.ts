@@ -206,7 +206,10 @@ export async function fetchFrozenRate() {
   return request<{
     crcPerUsd?: number
     rateSource?: 'reflector' | 'bccr'
+    rateSourceId?: string
     rateRecordedAt?: string
+    rateFallbackUsed?: boolean
+    rateFallbackReason?: string
   }>('/api/events/frozen-rate')
 }
 

@@ -131,7 +131,9 @@ export async function listVenues(options?: {
       productCount,
       crcPerUsd: settings?.crcPerUsd,
       rateSource: settings?.rateSource,
+      rateSourceId: settings?.rateSourceId,
       rateRecordedAt: settings?.rateRecordedAt,
+      rateFallbackUsed: settings?.rateFallbackUsed,
       mode: venueMode(settings),
     }
   })
@@ -148,7 +150,9 @@ export async function listVenues(options?: {
         ).length,
         crcPerUsd: store.settings[pinned.user.id]?.crcPerUsd,
         rateSource: store.settings[pinned.user.id]?.rateSource,
+        rateSourceId: store.settings[pinned.user.id]?.rateSourceId,
         rateRecordedAt: store.settings[pinned.user.id]?.rateRecordedAt,
+        rateFallbackUsed: store.settings[pinned.user.id]?.rateFallbackUsed,
         mode: venueMode(store.settings[pinned.user.id]),
       } satisfies EventVenue)
     const stores = venues.filter(
@@ -187,7 +191,9 @@ export async function getCatalog(
         .length,
       crcPerUsd: settings?.crcPerUsd,
       rateSource: settings?.rateSource,
+      rateSourceId: settings?.rateSourceId,
       rateRecordedAt: settings?.rateRecordedAt,
+      rateFallbackUsed: settings?.rateFallbackUsed,
       mode: venueMode(settings),
     },
     products: store.products.filter((p) => p.merchantId === merchantId && p.active),
@@ -1548,6 +1554,11 @@ export async function latestFrozenRate(): Promise<EventSettings | undefined> {
   return Object.values(store.settings)
     .filter((row) => row.crcPerUsd && row.rateRecordedAt)
     .sort((a, b) => (b.rateRecordedAt ?? '').localeCompare(a.rateRecordedAt ?? ''))[0]
+}
+
+export async function listRateLog(): Promise<EventRateLog[]> {
+  const store = await loadEventStore()
+  return store.rateLog ?? []
 }
 
 function priceLine(product: EventProduct, qty: number): { unitPrice: string; lineTotal: string } {

@@ -150,7 +150,9 @@ export type EventVenue = {
   productCount: number
   crcPerUsd?: number
   rateSource?: 'reflector' | 'bccr'
+  rateSourceId?: string
   rateRecordedAt?: string
+  rateFallbackUsed?: boolean
   mode?: 'event' | 'store'
 }
 

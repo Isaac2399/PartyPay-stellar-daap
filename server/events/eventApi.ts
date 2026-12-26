@@ -38,6 +38,7 @@ import {
   markPayoutPaid,
   eventStorageStatus,
   latestFrozenRate,
+  listRateLog,
 } from './service.js'
 import { claimQrScan, listQrScans, recordQrScan } from './qrLog.js'
 import { ensureEventRate, ensureUsdcEventRate } from '../fx/eventRate.js'
@@ -127,9 +128,16 @@ export async function handleEventRoutes(
       body: {
         crcPerUsd: settings?.crcPerUsd,
         rateSource: settings?.rateSource,
+        rateSourceId: settings?.rateSourceId,
         rateRecordedAt: settings?.rateRecordedAt,
+        rateFallbackUsed: settings?.rateFallbackUsed ?? false,
+        rateFallbackReason: settings?.rateFallbackReason,
       },
     }
+  }
+
+  if (method === 'GET' && path === '/api/events/rate-log') {
+    return { status: 200, body: { rates: await listRateLog() } }
   }
 
   if (method === 'GET' && path === '/api/events/catalog') {

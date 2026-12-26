@@ -8,7 +8,7 @@ import { networkPassphrase } from './provisionAccount.js'
 const WAITLIST_FILE = join('data', 'traction-waitlist.json')
 const KV_KEY = 'stellar-web-app:traction-waitlist'
 const MAX_ENTRIES = 200
-const TESTNET_CONTRACT = 'CC633M77TFTEUWK4X4R35DVUB2WXAP5WFN7ZBR2KI5BCFEMTBBX7A2S4'
+const TESTNET_CONTRACT = 'CBO7RCF5CAFNTVJNXO6ILNRIDF7LIHUL5RTQ77ZTX2RG6OCDSGZQULWV'
 
 export type TractionPayment = {
   createdAt: string

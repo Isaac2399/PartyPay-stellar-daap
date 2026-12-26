@@ -77,13 +77,17 @@ Orders, stock, and settlement go through the Soroban contract `partypay-escrow` 
 
 | | |
 | --- | --- |
-| **Contract** | [CC633M77TFTEUWK4X4R35DVUB2WXAP5WFN7ZBR2KI5BCFEMTBBX7A2S4](https://stellar.expert/explorer/testnet/contract/CC633M77TFTEUWK4X4R35DVUB2WXAP5WFN7ZBR2KI5BCFEMTBBX7A2S4) |
+| **Contract** | [CBO7RCF5CAFNTVJNXO6ILNRIDF7LIHUL5RTQ77ZTX2RG6OCDSGZQULWV](https://stellar.expert/explorer/testnet/contract/CBO7RCF5CAFNTVJNXO6ILNRIDF7LIHUL5RTQ77ZTX2RG6OCDSGZQULWV) |
 | **ROJOS issuer** | [GBSLP3N4R65KVUYBAKQL5XAU67ZFGTNO3WBXJXWGDCH5FM3TFBNKXPPW](https://stellar.expert/explorer/testnet/account/GBSLP3N4R65KVUYBAKQL5XAU67ZFGTNO3WBXJXWGDCH5FM3TFBNKXPPW) |
 | **Contract admin** | [GC5YBV7IBI4ESSNHCZBTDCWHVOGSB2IJAHGH4Q4DVJGK6MTQSHI6WPDK](https://stellar.expert/explorer/testnet/account/GC5YBV7IBI4ESSNHCZBTDCWHVOGSB2IJAHGH4Q4DVJGK6MTQSHI6WPDK) |
 
-The admin and the ROJOS issuer are different accounts. `checkout` takes the customer's payment, debits stock, and splits the gross in one call. The platform fee is 250 bps (2.5%), set in `initialize`. The issuer account receives nothing from that split unless it is also the fee treasury.
+The admin and the ROJOS issuer are different accounts. Event checkout uses `checkout_hold`. Closeout uses `settle_merchant`. Unused USDC returns with `refund_unspent`. The platform fee is 250 bps (2.5%), set in `initialize`. The issuer account receives nothing from that split unless it is also the fee treasury.
 
-Vercel Production needs `ESCROW_CONTRACT_ID` and `ROJOS_DISTRIBUTOR_SECRET_KEY` (the contract admin). `LOYALTY_ISSUER` stays the ROJOS issuer above. After a new deploy, publish the event again so the menu is registered on the new contract.
+The previous testnet contract `CC633M77TFTEUWK4X4R35DVUB2WXAP5WFN7ZBR2KI5BCFEMTBBX7A2S4` stays on the explorer. It cannot be upgraded in place.
+
+Vercel Production needs `ESCROW_CONTRACT_ID`, `EVENT_SETTLE_ON_CLOSE=1`, and `ROJOS_DISTRIBUTOR_SECRET_KEY` (the contract admin). `LOYALTY_ISSUER` stays the ROJOS issuer above. After a new deploy, publish the event again so the menu is registered on the new contract.
+
+Week 1 staging log: [docs/week1-staging-2026-12-25.md](docs/week1-staging-2026-12-25.md).
 
 ```bash
 cd contracts/partypay-escrow

@@ -18,37 +18,52 @@ const candidates = [
   'SPONSOR_SECRET_KEY',
 ]
 
-const env = Object.fromEntries(
-  readFileSync(envPath, 'utf8')
-    .split(/\r?\n/)
-    .filter((line) => line && !line.trim().startsWith('#') && line.includes('='))
-    .map((line) => {
-      const cut = line.indexOf('=')
-      let value = line.slice(cut + 1).trim()
-      if (
-        (value.startsWith('"') && value.endsWith('"')) ||
-        (value.startsWith("'") && value.endsWith("'"))
-      ) {
-        value = value.slice(1, -1)
-      }
-      return [line.slice(0, cut).trim(), value]
-    }),
-)
+function readEnvFile(fileUrl) {
+  try {
+    return Object.fromEntries(
+      readFileSync(fileUrl, 'utf8')
+        .split(/\r?\n/)
+        .filter((line) => line && !line.trim().startsWith('#') && line.includes('='))
+        .map((line) => {
+          const cut = line.indexOf('=')
+          let value = line.slice(cut + 1).trim()
+          if (
+            (value.startsWith('"') && value.endsWith('"')) ||
+            (value.startsWith("'") && value.endsWith("'"))
+          ) {
+            value = value.slice(1, -1)
+          }
+          return [line.slice(0, cut).trim(), value]
+        }),
+    )
+  } catch {
+    return {}
+  }
+}
+
+const env = {
+  ...readEnvFile(new URL('../.env.local', import.meta.url)),
+  ...readEnvFile(envPath),
+}
 
 const issuer = env.LOYALTY_ISSUER || env.VITE_LOYALTY_ISSUER
-const secretName = candidates.find((name) => {
-  const secret = env[name]
-  return secret && StrKey.isValidEd25519SecretSeed(secret) && Keypair.fromSecret(secret).publicKey() === issuer
-})
+const distributor = env.ROJOS_DISTRIBUTOR_SECRET_KEY
+const secretName = distributor && StrKey.isValidEd25519SecretSeed(distributor)
+  ? 'ROJOS_DISTRIBUTOR_SECRET_KEY'
+  : candidates.find((name) => {
+      const secret = env[name]
+      return secret && StrKey.isValidEd25519SecretSeed(secret) && Keypair.fromSecret(secret).publicKey() === issuer
+    })
 if (!secretName) {
-  throw new Error('No hay una secret key del emisor de ROJOS en .env')
+  throw new Error('No hay una secret key del admin del contrato en .env')
 }
 
 const signer = Keypair.fromSecret(env[secretName])
 const server = new rpc.Server(rpcUrl)
 const wasm = readFileSync(wasmPath)
 const wasmHash = createHash('sha256').update(wasm).digest()
-const existing = process.argv[2]
+const writeEnv = process.argv.includes('--write-env')
+const existing = process.argv.find((arg) => arg.startsWith('C') && arg.length === 56)
 
 let contractId = existing
 if (!contractId) {
@@ -80,13 +95,17 @@ const init = await client.initialize({ admin: signer.publicKey(), fee_bps: 250 }
 const sent = await init.signAndSend()
 console.log('initialize', sent.sendTransactionResponse?.hash)
 
-const text = readFileSync(envPath, 'utf8')
-const line = `ESCROW_CONTRACT_ID=${contractId}`
-const next = /^ESCROW_CONTRACT_ID=/m.test(text)
-  ? text.replace(/^ESCROW_CONTRACT_ID=.*$/m, line)
-  : `${text.trimEnd()}\n${line}\n`
-writeFileSync(envPath, next)
-console.log('env', 'ESCROW_CONTRACT_ID')
+if (writeEnv) {
+  const text = readFileSync(envPath, 'utf8')
+  const line = `ESCROW_CONTRACT_ID=${contractId}`
+  const next = /^ESCROW_CONTRACT_ID=/m.test(text)
+    ? text.replace(/^ESCROW_CONTRACT_ID=.*$/m, line)
+    : `${text.trimEnd()}\n${line}\n`
+  writeFileSync(envPath, next)
+  console.log('env', 'ESCROW_CONTRACT_ID')
+} else {
+  console.log('env', 'sin cambios. Pasa --write-env cuando el catálogo ya esté en este contrato.')
+}
 
 async function submit(operation) {
   const account = await server.getAccount(signer.publicKey())
@@ -110,7 +129,12 @@ async function submit(operation) {
   const hash = sentTx.hash
   for (let attempt = 0; attempt < 40; attempt += 1) {
     await new Promise((resolve) => setTimeout(resolve, 1000))
-    const got = await server.getTransaction(hash)
+    let got
+    try {
+      got = await server.getTransaction(hash)
+    } catch {
+      continue
+    }
     if (got.status === 'NOT_FOUND') {
       continue
     }

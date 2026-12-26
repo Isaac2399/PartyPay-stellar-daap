@@ -196,7 +196,7 @@ export async function ensureCatalogOffer(
     knownProducts.add(catalogKey(input.merchant, input.productId))
     return ''
   }
-  if (current || input.knownOnChain) {
+  if (current) {
     return updateCatalogOffer(input)
   }
   return registerCatalogProduct(input)
